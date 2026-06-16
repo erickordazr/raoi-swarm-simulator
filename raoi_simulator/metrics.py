@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """
 Métricas de desempeño del enjambre RAOI.
 
@@ -326,6 +327,106 @@ def foraging_metrics(
     f6 = float(n_not_delivered)
 
     # Cohesión media (métrica auxiliar, misma definición que en aggregation)
+    cohs = np.array([cohesion(report[t, :, :2]) for t in range(report.shape[0])])
+
+    return {
+        "f1":        f1,
+        "f2":        f2,
+        "f3":        f3,
+        "f4":        f4,
+        "f5":        f5,
+        "f6":        f6,
+        "delivered": n_delivered,
+        "cohesion":  float(np.mean(cohs)),
+    }
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Métricas exclusivas de la tarea de FARMING
+# (no modificar ni reutilizar para aggregation ni foraging)
+# ══════════════════════════════════════════════════════════════════════════════
+# Referencia:
+#   Ordaz-Rivas et al. (2021). Autonomous foraging with a pack of robots
+#   based on repulsion, attraction and influence. Autonomous Robots.
+#   Ordaz-Rivas & Torres-Treviño (2024). Improving performance in swarm
+#   robots using multi-objective optimization. Mathematics and Computers
+#   in Simulation, 223, 433–457.
+
+def farming_metrics(
+    report:            np.ndarray,
+    objects_report:    np.ndarray,
+    collected_objects: np.ndarray,
+    n_objects:         int,
+    individuals:       int,
+    iterations:        int,
+    nest_pos:          list,
+    nest_radius:       float,
+    delivered:         np.ndarray,
+) -> dict:
+    """
+    Calcula las seis funciones objetivo de la tarea de farming.
+
+    Misma semántica que foraging_metrics(). Las parcelas no alteran
+    la definición de las métricas — solo el escenario es distinto.
+
+    Definiciones:
+      f1 — Tiempo de ejecución: iteraciones totales. Minimizar.
+      f2 — Energía usada: fracción de iteraciones-robot en transporte. Minimizar.
+      f3 — Tamaño del enjambre: número de robots. Minimizar.
+      f4 — 1 - eficiencia de tarea (fracción iters con transporte activo). Minimizar.
+      f5 — Balance de carga: std de objetos recolectados por robot. Minimizar.
+      f6 — Objetos no entregados al nest al finalizar. Minimizar.
+
+    Args:
+        report:            Estado del enjambre, shape (T, N, 8).
+        objects_report:    Posiciones de objetos, shape (T, O, 2).
+        collected_objects: Array (N, 4): [delivery_time, search_time,
+                           n_collected, total_iters].
+        n_objects:         Número total de objetos.
+        individuals:       Número de robots.
+        iterations:        Iteraciones reales ejecutadas.
+        nest_pos:          Posición [x, y] del nest (m).
+        nest_radius:       Radio del nest (m).
+        delivered:         Array booleano (O,): True si fue entregado.
+
+    Returns:
+        Dict con claves 'f1' a 'f6' y métricas auxiliares:
+          'f1'          : iteraciones totales (int).
+          'f2'          : energía normalizada (float, [0, 1]).
+          'f3'          : número de robots (int).
+          'f4'          : 1 - eficiencia (float, [0, 1]).
+          'f5'          : std de objetos recolectados por robot (float).
+          'f6'          : objetos no entregados (int).
+          'delivered'   : número de objetos entregados (int).
+          'cohesion'    : cohesión media del enjambre (float, m).
+    """
+    n_delivered     = int(np.sum(delivered))
+    n_not_delivered = n_objects - n_delivered
+
+    # f1: tiempo de ejecución
+    f1 = iterations
+
+    # f2: fracción de iteraciones-robot en transporte
+    total_transport = float(np.sum(collected_objects[:, 0]))
+    f2 = total_transport / max(iterations * individuals, 1)
+
+    # f3: tamaño del enjambre
+    f3 = individuals
+
+    # f4: 1 - fracción de iters con al menos un robot transportando
+    active_iters = 0
+    for t in range(report.shape[0]):
+        if np.any(report[t, :, 7] == 4):
+            active_iters += 1
+    f4 = 1.0 - (active_iters / max(iterations, 1))
+
+    # f5: balance de carga
+    f5 = float(np.std(collected_objects[:, 2]))
+
+    # f6: objetos no entregados
+    f6 = float(n_not_delivered)
+
+    # Cohesión media
     cohs = np.array([cohesion(report[t, :, :2]) for t in range(report.shape[0])])
 
     return {

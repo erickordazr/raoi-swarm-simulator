@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """
 raoi_simulator — Simulador de enjambre de robots con modelo RAOI.
 
@@ -32,6 +33,11 @@ from .foraging import (
     single_run      as foraging_single_run,
     statistical_run as foraging_statistical_run,
 )
+from .farming import (
+    run             as farming_run,
+    single_run      as farming_single_run,
+    statistical_run as farming_statistical_run,
+)
 from . import config, metrics, behavior, dynamics, environment, visualization
 
 __all__ = [
@@ -43,6 +49,10 @@ __all__ = [
     "foraging_run",
     "foraging_single_run",
     "foraging_statistical_run",
+    # Farming
+    "farming_run",
+    "farming_single_run",
+    "farming_statistical_run",
     # Módulos
     "config",
     "metrics",

@@ -1,3 +1,5 @@
+# -*- coding: utf-8 -*-
+import math
 """
 Entorno de simulación: detección de paredes y gestión del escenario.
 
@@ -55,3 +57,49 @@ def detect_walls(
         wall_points.append([area_limits, y])
 
     return wall_points
+
+
+def detect_plots(
+    pos: np.ndarray,
+    plots: list,
+    repulsion_radius: float,
+) -> list:
+    """
+    Detecta los segmentos de parcela dentro del radio de repulsión.
+
+    Cada parcela es un segmento horizontal definido por sus dos extremos
+    (x0, y_plot) → (x1, y_plot). Para cada segmento se calcula el punto
+    más cercano al robot (proyección ortogonal clampada al segmento) y,
+    si está dentro del radio de repulsión, se añade a la lista de fuentes
+    repulsivas en el mismo formato que detect_walls().
+
+    Esto permite que behavior.repulsion_vector() trate parcelas y paredes
+    de forma idéntica, sin ningún código de caso especial.
+
+    Args:
+        pos:              Posición [x, y] del robot (m).
+        plots:            Lista de dicts {'x0', 'x1', 'y'} con los segmentos.
+        repulsion_radius: Radio de repulsión efectivo (m).
+
+    Returns:
+        Lista de posiciones virtuales [[x, y], ...] de segmentos detectados.
+        Vacía si ninguna parcela está dentro del radio.
+    """
+    plot_points = []
+    rx, ry = float(pos[0]), float(pos[1])
+
+    for plot in plots:
+        x0 = float(plot["x0"])
+        x1 = float(plot["x1"])
+        yp = float(plot["y"])
+
+        # Punto más cercano sobre el segmento (proyección clampada)
+        t   = max(0.0, min(1.0, (rx - x0) / max(x1 - x0, 1e-9)))
+        cx  = x0 + t * (x1 - x0)
+        cy  = yp
+
+        dist = math.sqrt((rx - cx) ** 2 + (ry - cy) ** 2)
+        if dist <= repulsion_radius:
+            plot_points.append([cx, cy])
+
+    return plot_points

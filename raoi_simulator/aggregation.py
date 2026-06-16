@@ -123,10 +123,13 @@ def run(
     index_mid = min(round(iterations / 2), iterations - 2)
 
     # ── Posicionamiento inicial ───────────────────────────────────────────────
+    # Los robots spawnean dentro del cuadrado SW que se dibuja en la animacion.
+    # spawn_side = AGGREGATION_SPAWN_SIDE (configurable), ampliado si el numero
+    # de robots lo requiere para respetar la separacion minima.
     spawn_separation = max(config.SPAWN_MIN_SEPARATION, 2.0 * r_repulsion)
     spawn_area_min   = individuals * (spawn_separation ** 2) / 0.5
     spawn_side       = max(
-        area_limits * config.SPAWN_FRACTION,
+        config.AGGREGATION_SPAWN_SIDE,
         math.sqrt(spawn_area_min),
     )
     spawn_side = min(spawn_side, area_limits - r_repulsion)

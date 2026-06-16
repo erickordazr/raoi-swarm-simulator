@@ -267,10 +267,12 @@ def run(
     ])
 
     # ── Posicionamiento inicial de robots ─────────────────────────────────────
+    # Los robots spawnean dentro del area del nest (cuadrado SW), igual que farming.
+    # spawn_side se amplía si el numero de robots requiere mas espacio.
     spawn_separation = max(config.SPAWN_MIN_SEPARATION, 2.0 * r_repulsion)
     spawn_area_min   = individuals * (spawn_separation ** 2) / 0.5
     spawn_side       = max(
-        area_limits * config.SPAWN_FRACTION,
+        nest_area,
         math.sqrt(spawn_area_min),
     )
     spawn_side = min(spawn_side, area_limits - r_repulsion)
@@ -509,7 +511,7 @@ def run(
         carrying_report_buf[t] = carrying.copy()
 
         if progress_callback is not None:
-            progress_callback(t, max_iter)
+            progress_callback(t, max_iter, int(np.sum(delivered)))
 
         t += 1
 
@@ -733,8 +735,9 @@ def single_run(
     bar.set_postfix(obj=f"0/{n_objects}")
     last_t = [0]
 
-    def _cb(t: int, total: int) -> None:
+    def _cb(t: int, total: int, delivered: int) -> None:
         bar.update(t - last_t[0])
+        bar.set_postfix(obj=f"{delivered}/{n_objects}")
         last_t[0] = t
 
     t0 = time.time()
@@ -835,8 +838,9 @@ def statistical_run(
         )
         last_t = [0]
 
-        def _cb(t: int, total: int, _b=iter_bar, _l=last_t) -> None:
+        def _cb(t: int, total: int, delivered: int, _b=iter_bar, _l=last_t) -> None:
             _b.update(t - _l[0])
+            _b.set_postfix(obj=f"{delivered}/{n_objects}")
             _l[0] = t
 
         _, _, metrics = run(

@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """
 Punto de entrada interactivo del simulador RAOI.
 
@@ -25,10 +26,11 @@ O desde código externo:
 
 from raoi_simulator.aggregation import single_run as agg_single, statistical_run as agg_stat
 from raoi_simulator.foraging    import single_run as for_single, statistical_run as for_stat
+from raoi_simulator.farming     import single_run as farm_single, statistical_run as farm_stat
 
 
 def main() -> None:
-    """Menú interactivo del simulador RAOI — Aggregation y Foraging."""
+    """Menú interactivo del simulador RAOI — Aggregation, Foraging y Farming."""
     menu = """
     ╔══════════════════════════════════════════════════╗
     ║       RAOI Swarm Simulator — Main Menu           ║
@@ -41,7 +43,11 @@ def main() -> None:
     ║    3. Single simulation                          ║
     ║    4. Statistical run (multiple replicas)        ║
     ╠══════════════════════════════════════════════════╣
-    ║    5. Exit                                       ║
+    ║  Farming task                                    ║
+    ║    5. Single simulation                          ║
+    ║    6. Statistical run (multiple replicas)        ║
+    ╠══════════════════════════════════════════════════╣
+    ║    7. Exit                                       ║
     ╚══════════════════════════════════════════════════╝
     """
     print(menu)
@@ -76,9 +82,20 @@ def main() -> None:
             for_stat(replicas)
             break
         elif choice == 5:
+            farm_single()
+            break
+        elif choice == 6:
+            try:
+                replicas = int(input("Number of replicas: "))
+            except ValueError:
+                print("Invalid number.")
+                continue
+            farm_stat(replicas)
+            break
+        elif choice == 7:
             break
         else:
-            print("Invalid option. Choose 1–5.")
+            print("Invalid option. Choose 1–7.")
 
 
 if __name__ == "__main__":

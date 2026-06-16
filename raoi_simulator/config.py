@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """
 Configuración global del simulador RAOI.
 
@@ -126,6 +127,12 @@ KP_TURN = 2.0 → giro agresivo
 # ── Escenario ─────────────────────────────────────────────────────────────────
 
 AREA_LIMITS: float = 10.0
+"""
+Lado del area cuadrada de simulacion para aggregation y foraging (m).
+Farming usa FARMING_AREA_LIMITS definido en su propia seccion.
+"""
+
+FARMING_AREA_LIMITS: float = 100.0
 """Lado del área cuadrada de simulación (m)."""
 
 INFLUENCE_POSITION: list = [AREA_LIMITS * 0.75, AREA_LIMITS * 0.75]
@@ -134,6 +141,14 @@ INFLUENCE_POSITION: list = [AREA_LIMITS * 0.75, AREA_LIMITS * 0.75]
 # ── Zona de spawn ─────────────────────────────────────────────────────────────
 
 SPAWN_FRACTION: float     = 0.22
+"""Fraccion del area usada como zona de spawn para aggregation (lado del cuadrado SW)."""
+
+AGGREGATION_SPAWN_SIDE: float = AREA_LIMITS * SPAWN_FRACTION
+"""
+Lado del cuadrado de spawn para aggregation (m).
+Coincide exactamente con el cuadrado gris que se dibuja en la animacion.
+Con AREA_LIMITS=10 y SPAWN_FRACTION=0.22: 2.2 m de lado.
+"""
 """Fracción del lado del área usada como zona de spawn inicial."""
 
 SPAWN_MIN_SEPARATION: float = 0.3
@@ -225,6 +240,15 @@ Milisegundos entre frames en la animación (FuncAnimation / Pygame).
 1000 ms = 1 fps = tiempo real (1 iteración ≡ 1 segundo físico simulado).
 """
 
+FARMING_ANIMATION_INTERVAL: int = 20
+"""
+Milisegundos entre frames en la animación de farming (Pygame).
+
+Farming usa un área 100x100 m con miles de iteraciones, por lo que se
+reproduce a mayor velocidad (20 ms = 50 fps). La simulación física no
+cambia — solo la velocidad de reproducción de la animación.
+"""
+
 SCREEN_SIZE: int       = 800
 """Tamaño de la ventana Pygame en píxeles (cuadrada)."""
 
@@ -277,7 +301,7 @@ Evita límites demasiado bajos con muchos robots y pocos objetos.
 
 # ── Nest ──────────────────────────────────────────────────────────────────────
 
-FORAGING_NEST_AREA_SIDE: float = 0.2 * 10.0   # = nest_arealimits * area_limits
+FORAGING_NEST_AREA_SIDE: float = 0.2 * AREA_LIMITS
 """
 Lado del área cuadrada del nest (m).
 
@@ -339,4 +363,162 @@ Radio de recolección efectivo (m).
 Un robot recoge un objeto disponible cuando su distancia al objeto es ≤ este valor.
 Debe ser mayor que el desplazamiento por iteración (~0.3 m/iter con DT=1.0)
 para garantizar que el robot no pase por encima del objeto sin detectarlo.
+"""
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Parámetros exclusivos de la tarea de FARMING
+# ══════════════════════════════════════════════════════════════════════════════
+# Referencia:
+#   Ordaz-Rivas et al. (2021). Autonomous foraging with a pack of robots
+#   based on repulsion, attraction and influence. Autonomous Robots.
+
+# ── Parcelas ──────────────────────────────────────────────────────────────────
+
+FARMING_PLOT_LENGTH: float = 75.0
+"""
+Longitud de cada segmento de parcela (m).
+
+El segmento se centra en X dentro del área. Con FARMING_AREA_LIMITS=100:
+el segmento va de x=(10-6)/2=2.0 a x=8.0.
+Debe ser < AREA_LIMITS para dejar pasillos laterales navegables.
+"""
+
+FARMING_PLOT_REPULSION: float = 0.3
+"""
+Radio de repulsión virtual de las parcelas (m).
+
+Los robots detectan la parcela como fuente repulsiva cuando su distancia
+al punto más cercano del segmento es ≤ este valor. Debe ser ≥ pick_radius
+para evitar que un robot intente recoger un objeto y colisione con la parcela.
+"""
+
+FARMING_STRIP_WIDTH: float = 1.0
+
+FARMING_PLOT_SEPARATION: float = 4
+"""
+Distancia centro a centro entre parcelas adyacentes (m).
+
+Con STRIP_WIDTH=4.0 y PLOT_REPULSION=1.0:
+  corredor libre entre franjas = 12 - 2*4 - 2*1 = 2 m — suficiente para robots Khepera III.
+"""
+
+FARMING_MAX_PLOTS: int = 20
+"""
+Número máximo de parcelas que caben en el área con los parámetros actuales.
+
+Calculado como: floor((FARMING_AREA_LIMITS - 2*FARMING_PLOT_MARGIN_Y - 2*(STRIP_WIDTH+REPULSION))
+                      / SEPARATION) + 1
+Se recalcula automáticamente en run() y se usa para validar n_plots del usuario.
+"""
+
+FARMING_PLOT_MARGIN_Y: float = 15.0
+"""
+Margen en Y en los extremos del área (m).
+
+Reserva espacio para el nest (esquina SW) y para maniobra libre de robots
+en los bordes superior e inferior sin interferir con las parcelas.
+"""
+
+"""
+Ancho de la franja de objetos a cada lado de la parcela (m).
+
+Los objetos se distribuyen aleatoriamente en y ∈ [y_plot + REPULSION, y_plot + REPULSION + STRIP_WIDTH]
+(franja superior) y simétricamente en la franja inferior.
+"""
+
+# ── Nest ──────────────────────────────────────────────────────────────────────
+
+FARMING_NEST_AREA_SIDE: float = 0.2 * FARMING_AREA_LIMITS
+"""Lado del área cuadrada del nest (m). Idéntico a foraging."""
+
+FARMING_NEST_POSITION: list = [
+    FARMING_NEST_AREA_SIDE / 2,
+    FARMING_NEST_AREA_SIDE / 2,
+]
+"""Posición [x, y] del centro del nest (m). Esquina suroeste del área."""
+
+FARMING_NEST_RADIUS: float = 40.0
+"""
+Radio de detección del nest (m).
+
+En farming los objetos pueden estar en cualquier punto del área, por lo que
+el radio del nest debe cubrir la diagonal completa (~14.1 m para área 10×10).
+Un valor de 15.0 garantiza que cualquier robot con objeto siempre detecte el nest.
+"""
+
+FARMING_DEPOSIT_RADIUS: float = 0.5
+"""
+Radio de depósito efectivo (m).
+Debe ser > desplazamiento por iteración (~0.3 m/iter con DT=1.0).
+"""
+
+# ── Recolección ───────────────────────────────────────────────────────────────
+
+FARMING_PICK_RADIUS: float = 0.4
+"""
+Radio de recolección efectivo (m).
+
+Debe ser > desplazamiento por iteración (~0.3 m/iter con DT=1.0) para
+garantizar que el robot no pase por encima del objeto sin detectarlo.
+Calibrado igual que FORAGING_PICK_RADIUS para consistencia entre variantes.
+"""
+
+FARMING_INFLUENCE_RADIUS: float = 8.0
+"""
+Radio de deteccion de la senal de influencia hacia el objeto objetivo (m).
+
+Cubre aproximadamente una franja mas el corredor lateral
+(FARMING_PLOT_SEPARATION + FARMING_STRIP_WIDTH + 3.0 m de holgura).
+Un radio local fuerza exploracion real: cada robot solo ve objetos cercanos
+y el enjambre se distribuye naturalmente por el area sin coordinacion
+explicita. Un radio de 20 m producia convergencia masiva al mismo objeto.
+"""
+
+FARMING_CORRIDOR_RADIUS: float = 12.0
+"""
+Radio de deteccion de la senal de influencia hacia el corredor lateral (m).
+
+Cuando el robot no tiene objetos visibles en su franja actual, recibe una
+senal de influencia hacia el pasillo izquierdo (x < plot.x0) de la franja
+mas cercana con objetos disponibles. Este radio debe ser mayor que
+FARMING_INFLUENCE_RADIUS para que el robot siempre tenga una senal de
+navegacion de area aunque no vea objetos individuales.
+Analogo al box_radius de foraging: senala una zona, no un objeto puntual.
+"""
+
+# ── Limite de iteraciones ──────────────────────────────────────────────────────
+
+FARMING_ITERS_PER_TRIP: int = 8000
+"""
+Iteraciones estimadas por viaje completo (busqueda + traslado + retorno).
+
+Con area 100x100 m, diagonal ~141 m y velocidad ~0.3 m/s, un viaje completo
+en peor caso ronda 940 iters solo de movimiento. Con rodeos obligatorios por
+parcelas y congestion entre robots el overhead real puede duplicar ese valor.
+El factor 8000 da margen suficiente para escenarios densos y bajo ratio
+robots/objetos. Se escala adicionalmente por n_plots con PLOTS_TIME_FACTOR.
+"""
+
+FARMING_MIN_ITER: int = 2000
+"""Piso minimo de iteraciones para farming."""
+
+FARMING_PLOTS_TIME_FACTOR: float = 2.5
+"""
+Factor multiplicador de max_iter por cada parcela presente en el escenario.
+
+Con muchas parcelas los robots deben rodear mas barreras, lo que incrementa
+el tiempo efectivo por viaje. El max_iter se escala como:
+  max_iter_final = max_iter_base * (1 + (n_plots - 1) * PLOTS_TIME_FACTOR / 10)
+Con 1 parcela el factor es 1.0 (sin cambio). Con 5 parcelas y factor=2.5:
+  escalado = 1 + 4 * 2.5 / 10 = 2.0 --> doble de tiempo base.
+"""
+
+FARMING_CHASE_TIMEOUT: int = 500
+"""
+Iteraciones maximas que un robot persigue el mismo objeto sin recogerlo.
+
+Si un robot mantiene target_object[i] >= 0 durante este numero de iteraciones
+sin lograr recoger el objeto, libera el target y reasigna al siguiente objeto
+disponible mas cercano en una franja diferente. Evita que objetos de franjas
+internas queden inalcanzables de forma indefinida.
 """
