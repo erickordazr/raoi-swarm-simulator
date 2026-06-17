@@ -109,6 +109,7 @@ def run(
     r_orientation = config.ROBOT_BODY_RADIUS + o_r
     r_attraction  = config.ROBOT_BODY_RADIUS + a_r
     r_influence   = i_r
+    r_s           = config.INFLUENCE_STIMULUS_RADIUS
 
     # ── Constantes dinámicas precalculadas ────────────────────────────────────
     dyn = DynamicsConstants()
@@ -183,6 +184,7 @@ def run(
                 C[i, :2], C[i, 3],
                 influence_position, r_influence,
                 fov, neighbors["n_rep"], len(walls),
+                stimulus_radius=r_s,
             )
 
             # Construcción de vectores RAOI activos
@@ -256,6 +258,7 @@ def run(
                 active,
                 desired_thetas[i], theta_before,
                 inf_dist, r_influence, noise, voltages,
+                stimulus_radius=r_s,
             )
 
         # Integración dinámica y corrección de rebote
@@ -280,7 +283,8 @@ def run(
             progress_callback(t, iterations)
 
     # ── Métricas y snapshots ──────────────────────────────────────────────────
-    metrics_result = mtr.compute_all(report, influence_position, r_influence)
+    metrics_result = mtr.compute_all(report, influence_position, r_influence,
+                                     stimulus_radius=r_s)
 
     snap_indices = [0, index_mid, iterations - 1]
     data = np.zeros((3, 5))
@@ -294,6 +298,7 @@ def run(
             "area_limits":        area_limits,
             "influence_position": influence_position,
             "influence_radius":   r_influence,
+            "stimulus_radius":    r_s,
         }
         print("Simulation complete. Starting animation...")
         viz.animate_report(

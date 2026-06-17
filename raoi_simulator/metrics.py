@@ -76,28 +76,33 @@ def localization_time(
     influence_position: list,
     influence_radius: float,
     threshold: float = config.LOCALIZATION_THRESHOLD,
+    stimulus_radius: float = 0.0,
 ) -> int:
     """
     f1: Iteración en que la fracción 'threshold' del enjambre alcanzó la fuente.
 
-    Si el umbral nunca se alcanza, devuelve el número total de iteraciones
-    (peor caso). Según Ordaz-Rivas et al. (2021).
+    El umbral de llegada usa el rango efectivo de detección ri + rs:
+    un robot se considera "en la fuente" cuando está dentro de
+    influence_radius + stimulus_radius. Con stimulus_radius=0 se recupera
+    el comportamiento original. Según Ordaz-Rivas et al. (2021).
 
     Args:
         report:             Estado completo, shape (iterations, N, 8).
         influence_position: Posición [x, y] de la fuente.
-        influence_radius:   Radio de detección de la fuente (m).
+        influence_radius:   Radio sensorial del robot r_I (m).
         threshold:          Fracción mínima del enjambre (default config).
+        stimulus_radius:    Radio físico del estímulo r_s (m). Default 0.
 
     Returns:
         Iteración de localización, o iterations si el umbral no se alcanzó.
     """
     iterations, n_robots, _ = report.shape
-    inf_pos = np.array(influence_position)
+    inf_pos        = np.array(influence_position)
+    effective_range = influence_radius + stimulus_radius
 
     for t in range(iterations):
         distances = np.linalg.norm(report[t, :, :2] - inf_pos, axis=1)
-        if np.sum(distances < influence_radius) / n_robots >= threshold:
+        if np.sum(distances < effective_range) / n_robots >= threshold:
             return t
 
     return iterations
@@ -152,6 +157,7 @@ def compute_all(
     report: np.ndarray,
     influence_position: list,
     influence_radius: float,
+    stimulus_radius: float = 0.0,
 ) -> dict:
     """
     Calcula todas las métricas de desempeño en una sola pasada.
@@ -162,7 +168,8 @@ def compute_all(
     Args:
         report:             Estado completo, shape (iterations, N, 8).
         influence_position: Posición [x, y] de la fuente.
-        influence_radius:   Radio de la zona de influencia (m).
+        influence_radius:   Radio sensorial del robot r_I (m).
+        stimulus_radius:    Radio físico del estímulo r_s (m). Default 0.
 
     Returns:
         Dict con las siguientes claves:
@@ -174,8 +181,9 @@ def compute_all(
           'cohesion_final' : cohesión en la última iteración (float, m).
     """
     iterations, n_robots, _ = report.shape
-    inf_pos   = np.array(influence_position)
-    threshold = config.LOCALIZATION_THRESHOLD
+    inf_pos         = np.array(influence_position)
+    threshold       = config.LOCALIZATION_THRESHOLD
+    effective_range = influence_radius + stimulus_radius
 
     f1       = iterations
     f1_found = False
@@ -188,11 +196,11 @@ def compute_all(
         distances = np.linalg.norm(positions - inf_pos, axis=1)
 
         if not f1_found:
-            if np.sum(distances < influence_radius) / n_robots >= threshold:
+            if np.sum(distances < effective_range) / n_robots >= threshold:
                 f1       = t
                 f1_found = True
 
-        max_out  = max(max_out, int(np.sum(distances >= influence_radius)))
+        max_out  = max(max_out, int(np.sum(distances >= effective_range)))
         areas[t] = swarm_area(positions)
         cohs[t]  = cohesion(positions)
 

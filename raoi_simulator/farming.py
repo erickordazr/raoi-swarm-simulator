@@ -179,13 +179,14 @@ def _segment_blocked_by_plots(
 
 
 def _detect_influence_farming(
-    robot_pos:     np.ndarray,
-    robot_theta:   float,
-    target_pos:    np.ndarray,
-    target_radius: float,
-    fov_influence: float,
-    n_repulsion:   int,
-    n_walls:       int,
+    robot_pos:      np.ndarray,
+    robot_theta:    float,
+    target_pos:     np.ndarray,
+    target_radius:  float,
+    fov_influence:  float,
+    n_repulsion:    int,
+    n_walls:        int,
+    stimulus_radius: float = 0.0,
 ) -> tuple[float, float, int]:
     """
     Detecta si el robot percibe un objetivo (objeto, corredor o nest).
@@ -193,21 +194,21 @@ def _detect_influence_farming(
     La influencia se suprime solo si hay vecinos robots en zona de repulsion
     o paredes detectadas. Las parcelas NO suprimen la influencia: actuan como
     fuente repulsiva en el vector R, y la influencia I debe mantener la
-    direccion de navegacion mientras el robot las esquiva. Suprimir I junto
-    a la repulsion de parcela dejaba al robot sin direccion durante el rodeo.
+    direccion de navegacion mientras el robot las esquiva.
 
-    La condicion de FOV frontal (fov/2) filtra objetivos detras del robot
-    para objetos y nest reales. Para corredores (zonas de area) se recomienda
-    pasar fov_influence = 2*pi desde el caller.
+    La deteccion usa el modelo ri + rs: el robot detecta el objetivo cuando
+    su zona sensorial (r_I = target_radius) intersecta el radio fisico del
+    objetivo (r_s = stimulus_radius). Con stimulus_radius=0 comportamiento original.
 
     Args:
-        robot_pos:     Posicion [x, y] del robot (m).
-        robot_theta:   Orientacion del robot (rad).
-        target_pos:    Posicion [x, y] del objetivo.
-        target_radius: Radio de deteccion del objetivo (m).
-        fov_influence: Campo de vision de influencia (rad).
-        n_repulsion:   Numero de vecinos robots en zona R (suprime influencia).
-        n_walls:       Paredes detectadas (suprime influencia).
+        robot_pos:       Posicion [x, y] del robot (m).
+        robot_theta:     Orientacion del robot (rad).
+        target_pos:      Posicion [x, y] del objetivo.
+        target_radius:   Radio sensorial del robot r_I hacia el objetivo (m).
+        fov_influence:   Campo de vision de influencia (rad).
+        n_repulsion:     Numero de vecinos robots en zona R (suprime influencia).
+        n_walls:         Paredes detectadas (suprime influencia).
+        stimulus_radius: Radio fisico del objetivo r_s (m). Default 0.
 
     Returns:
         distance : Distancia real al objetivo (m).
@@ -223,9 +224,10 @@ def _detect_influence_farming(
     gamma  = wrap_angle(robot_theta - angle)
     i_diff = min(beta, gamma)
 
+    effective_range = target_radius + stimulus_radius
     detected = 0
     if (i_diff < fov_influence / 2
-            and distance <= target_radius
+            and distance <= effective_range
             and n_repulsion == 0 and n_walls == 0):
         detected = 1
 
@@ -419,6 +421,7 @@ def run(
     r_r:         float,
     o_r:         float,
     a_r:         float,
+    i_r:         float,
     animation:   bool,
     seed:        Optional[int] = None,
     progress_callback: Optional[Callable[[int, int], None]] = None,
@@ -437,6 +440,10 @@ def run(
         r_r:  Radio adicional de repulsion   (m, sumado a ROBOT_BODY_RADIUS).
         o_r:  Radio adicional de orientacion (m, sumado a ROBOT_BODY_RADIUS).
         a_r:  Radio adicional de atraccion   (m, sumado a ROBOT_BODY_RADIUS).
+        i_r:  Radio sensorial del robot r_I (m). Controla el alcance de
+              deteccion de objetos y señal de corredor. El rango efectivo es
+              i_r + r_s por target. El corredor escala como
+              i_r * FARMING_CORRIDOR_RATIO. El nest_radius es independiente.
         animation: Si True, reproduce la animacion Pygame al terminar.
         seed: Semilla aleatoria. None -> usa config.SEED.
         progress_callback: f(t, max_iter) llamada al final de cada iteracion.
@@ -471,8 +478,10 @@ def run(
     nest_area      = config.FARMING_NEST_AREA_SIDE
     pick_radius    = config.FARMING_PICK_RADIUS
     deposit_radius = config.FARMING_DEPOSIT_RADIUS
-    inf_radius      = config.FARMING_INFLUENCE_RADIUS
-    corridor_radius = config.FARMING_CORRIDOR_RADIUS
+    inf_radius      = i_r                                          # r_I del sensor del robot
+    corridor_radius = i_r * config.FARMING_CORRIDOR_RATIO          # escala proporcional
+    r_s_object      = config.FARMING_OBJECT_STIMULUS_RADIUS
+    r_s_nest        = config.FARMING_NEST_STIMULUS_RADIUS
 
     # Validar n_plots
     max_plots = _compute_max_plots(
@@ -670,11 +679,13 @@ def run(
                         if target_object[i] >= 0:
                             target_pos    = objects_pos[target_object[i]]
                             target_radius = inf_radius
+                            target_stim_r = r_s_object
                             chase_timer[i] += 1
                         else:
                             # No quedan objetos en esta franja: senal al centro
                             target_pos    = np.array([plot_cx, plot_cy])
                             target_radius = corridor_radius
+                            target_stim_r = r_s_object
 
                         navigating_to_plot[i] = False
 
@@ -687,6 +698,7 @@ def run(
                         )
                         target_pos            = entry
                         target_radius         = corridor_radius
+                        target_stim_r         = r_s_object
                         navigating_to_plot[i] = True
                         # Mantener target_object si ya existe — no cancelar
                         # un objeto asignado mientras navegamos al corredor.
@@ -696,6 +708,7 @@ def run(
                     # No quedan parcelas con objetos disponibles — explorar
                     target_pos            = C[i, :2]
                     target_radius         = 0.0
+                    target_stim_r         = 0.0
                     navigating_to_plot[i] = False
                     chase_timer[i]        = 0
 
@@ -709,6 +722,7 @@ def run(
                 # No se necesitan waypoints — esto es comportamiento RAOI puro.
                 target_pos    = nest_pos
                 target_radius = nest_radius
+                target_stim_r = r_s_nest
 
             # ── Deteccion de influencia ───────────────────────────────────────
             # Para señal de corredor (fase 1b) y para fase 2 con nest siempre
@@ -725,6 +739,7 @@ def run(
                 target_pos, target_radius,
                 fov_detect,
                 neighbors["n_rep"], len(walls),
+                stimulus_radius=target_stim_r,
             )
 
             # ── Vectores RAOI ─────────────────────────────────────────────────
@@ -791,6 +806,7 @@ def run(
                 active,
                 desired_thetas[i], theta_before,
                 inf_dist, target_radius, noise, voltages,
+                stimulus_radius=target_stim_r,
             )
 
         # ── Integracion dinamica ──────────────────────────────────────────────
@@ -1009,6 +1025,7 @@ def single_run(
     r_r:         Optional[float] = None,
     o_r:         Optional[float] = None,
     a_r:         Optional[float] = None,
+    i_r:         Optional[float] = None,
     animation:   Optional[bool]  = None,
 ) -> tuple:
     """
@@ -1063,6 +1080,7 @@ def single_run(
     r_r         = _float("Repulsion radius (m): ",                           r_r)
     o_r         = _float("Orientation radius (m): ",                         o_r)
     a_r         = _float("Attraction radius (m): ",                          a_r)
+    i_r         = _float("Influence radius (m): ",                           i_r)
     animation   = _bool ("Animation? (YES/NO): ",                            animation)
 
     _trips       = math.ceil(n_objects / max(individuals, 1))
@@ -1093,7 +1111,7 @@ def single_run(
 
     t0 = time.time()
     report, objects_report, metrics = run(
-        n_objects, n_plots, individuals, r_r, o_r, a_r, animation,
+        n_objects, n_plots, individuals, r_r, o_r, a_r, i_r, animation,
         progress_callback=_cb,
     )
     bar.update(report.shape[0] - last_t[0])
@@ -1120,6 +1138,7 @@ def statistical_run(
     r_r:         Optional[float] = None,
     o_r:         Optional[float] = None,
     a_r:         Optional[float] = None,
+    i_r:         Optional[float] = None,
 ) -> tuple:
     """
     Ejecuta multiples replicas de farming con barra de progreso y tabla estadistica.
@@ -1165,6 +1184,7 @@ def statistical_run(
     r_r         = _float("Repulsion radius (m): ",                           r_r)
     o_r         = _float("Orientation radius (m): ",                         o_r)
     a_r         = _float("Attraction radius (m): ",                          a_r)
+    i_r         = _float("Influence radius (m): ",                           i_r)
 
     _trips       = math.ceil(n_objects / max(individuals, 1))
     _buffer      = int(2 * config.FARMING_AREA_LIMITS * math.sqrt(2) / 0.3)
@@ -1207,7 +1227,7 @@ def statistical_run(
             _l[0] = t
 
         _, _, metrics = run(
-            n_objects, n_plots, individuals, r_r, o_r, a_r,
+            n_objects, n_plots, individuals, r_r, o_r, a_r, i_r,
             animation=False,
             seed=config.SEED + r,
             progress_callback=_cb,

@@ -55,7 +55,7 @@ w_r=0.8 gira más suavemente que con w_r=1.0.
 """
 
 ROBOT_BODY_RADIUS: float = 0.075
-"""Radio físico del robot (m). Corresponde al Khepera III / e-puck."""
+"""Radio físico del robot (m). Ajustable según el diseño del robot."""
 
 RAOI_RADII: dict = {
     "r_repulsion":   0.075,
@@ -137,6 +137,15 @@ FARMING_AREA_LIMITS: float = 100.0
 
 INFLUENCE_POSITION: list = [AREA_LIMITS * 0.75, AREA_LIMITS * 0.75]
 """Posición [x, y] de la fuente de influencia (punto de agregación)."""
+
+INFLUENCE_STIMULUS_RADIUS: float = 0.3
+"""
+Radio físico del estímulo de aggregation (m). Componente r_s del modelo ri + rs.
+
+La detección ocurre cuando la zona sensorial del robot (r_I = i_r) intersecta
+el radio del estímulo: dist(robot, estímulo) ≤ i_r + r_s.
+Con i_r + r_s se normaliza también E2 del fuzzy y la escala de voltaje.
+"""
 
 # ── Zona de spawn ─────────────────────────────────────────────────────────────
 
@@ -280,6 +289,15 @@ STATE_COLORS: dict = {
 #   Ordaz-Rivas et al. (2021). Autonomous foraging with a pack of robots
 #   based on repulsion, attraction and influence. Autonomous Robots.
 
+FORAGING_DEFAULT_INFLUENCE_RADIUS: float = 2.35
+"""
+Radio de influencia por defecto del robot en foraging (m). Componente r_I.
+
+Valor usado cuando no se especifica i_r en run(). El rango efectivo de
+detección de objetos es i_r + FORAGING_OBJECT_STIMULUS_RADIUS = 2.5 m.
+Ajustable según el alcance real del sensor del robot.
+"""
+
 FORAGING_ITERS_PER_TRIP: int = 400
 """
 Iteraciones estimadas por viaje completo de un robot (búsqueda + traslado + retorno).
@@ -315,12 +333,20 @@ FORAGING_NEST_POSITION: list = [
 ]
 """Posición [x, y] del centro del nest (m). Esquina suroeste del área."""
 
-FORAGING_NEST_RADIUS: float = 4.0
+FORAGING_NEST_RADIUS: float = 3.6
 """
-Radio de detección del nest (m).
+Radio sensor del robot hacia el nest (m). Componente r_I del modelo ri + rs.
 
-Un robot con objeto detecta el nest cuando está dentro de este radio
-y en su campo de visión de influencia.
+El rango efectivo de detección es FORAGING_NEST_RADIUS + FORAGING_NEST_STIMULUS_RADIUS
+= 4.0 m — igual al valor original, ahora descompuesto explícitamente.
+"""
+
+FORAGING_NEST_STIMULUS_RADIUS: float = 0.4
+"""
+Radio físico del nest como estímulo de influencia (m). Componente r_s.
+
+Modela el tamaño físico del área de depósito: el robot empieza a detectar
+el nest cuando su sensor (r_I) toca este radio.
 """
 
 FORAGING_DEPOSIT_RADIUS: float = 0.4
@@ -348,12 +374,22 @@ Con BOX_CENTER=0.75 y BOX_LIMITS=0.2:
   objetos distribuidos en x ∈ [5.5, 9.5], y ∈ [5.5, 9.5].
 """
 
-FORAGING_BOX_RADIUS: float = 2.5
+FORAGING_BOX_RADIUS: float = 2.35
 """
-Radio de detección del objectbox (m).
+Radio sensor del robot hacia el objectbox (m). Componente r_I del modelo ri + rs.
 
-Un robot sin objeto detecta la zona de caja cuando está dentro de este radio
-y en su campo de visión de influencia.
+El rango efectivo de detección es FORAGING_BOX_RADIUS + FORAGING_OBJECT_STIMULUS_RADIUS
+= 2.5 m — igual al valor original, ahora descompuesto explícitamente.
+"""
+
+FORAGING_OBJECT_STIMULUS_RADIUS: float = 0.15
+"""
+Radio físico de los objetos como estímulo de influencia (m). Componente r_s.
+
+Modela el tamaño físico del objeto/zona de objetos: el robot empieza a
+detectar el objectbox cuando su sensor (r_I) toca este radio.
+Aplica tanto a la detección de la zona general (box_radius) como a la
+detección de objetos individuales (pick_radius * 6).
 """
 
 FORAGING_PICK_RADIUS: float = 0.4
@@ -437,13 +473,19 @@ FARMING_NEST_POSITION: list = [
 ]
 """Posición [x, y] del centro del nest (m). Esquina suroeste del área."""
 
-FARMING_NEST_RADIUS: float = 40.0
+FARMING_NEST_RADIUS: float = 38.5
 """
-Radio de detección del nest (m).
+Radio sensor del robot hacia el nest (m). Componente r_I del modelo ri + rs.
 
-En farming los objetos pueden estar en cualquier punto del área, por lo que
-el radio del nest debe cubrir la diagonal completa (~14.1 m para área 10×10).
-Un valor de 15.0 garantiza que cualquier robot con objeto siempre detecte el nest.
+El rango efectivo de detección es FARMING_NEST_RADIUS + FARMING_NEST_STIMULUS_RADIUS
+= 40.0 m — igual al valor original, ahora descompuesto explícitamente.
+En farming el nest debe cubrir la diagonal completa del área para garantizar
+que cualquier robot con objeto siempre detecte el nest.
+"""
+
+FARMING_NEST_STIMULUS_RADIUS: float = 1.5
+"""
+Radio físico del nest de farming como estímulo de influencia (m). Componente r_s.
 """
 
 FARMING_DEPOSIT_RADIUS: float = 0.5
@@ -463,30 +505,53 @@ garantizar que el robot no pase por encima del objeto sin detectarlo.
 Calibrado igual que FORAGING_PICK_RADIUS para consistencia entre variantes.
 """
 
-FARMING_INFLUENCE_RADIUS: float = 8.0
+FARMING_OBJECT_STIMULUS_RADIUS: float = 0.2
 """
-Radio de deteccion de la senal de influencia hacia el objeto objetivo (m).
-
-Cubre aproximadamente una franja mas el corredor lateral
-(FARMING_PLOT_SEPARATION + FARMING_STRIP_WIDTH + 3.0 m de holgura).
-Un radio local fuerza exploracion real: cada robot solo ve objetos cercanos
-y el enjambre se distribuye naturalmente por el area sin coordinacion
-explicita. Un radio de 20 m producia convergencia masiva al mismo objeto.
+Radio físico de los objetos de farming como estímulo de influencia (m). Componente r_s.
+Aplica tanto a FARMING_INFLUENCE_RADIUS (objeto individual) como a
+FARMING_CORRIDOR_RADIUS (señal de zona de corredor).
 """
 
-FARMING_CORRIDOR_RADIUS: float = 12.0
+FARMING_INFLUENCE_RADIUS: float = 7.8
 """
-Radio de deteccion de la senal de influencia hacia el corredor lateral (m).
+Radio sensor del robot hacia el objeto objetivo (m). Componente r_I del modelo ri + rs.
 
-Cuando el robot no tiene objetos visibles en su franja actual, recibe una
-senal de influencia hacia el pasillo izquierdo (x < plot.x0) de la franja
-mas cercana con objetos disponibles. Este radio debe ser mayor que
-FARMING_INFLUENCE_RADIUS para que el robot siempre tenga una senal de
-navegacion de area aunque no vea objetos individuales.
-Analogo al box_radius de foraging: senala una zona, no un objeto puntual.
+El rango efectivo de detección es FARMING_INFLUENCE_RADIUS + FARMING_OBJECT_STIMULUS_RADIUS
+= 8.0 m — igual al valor original, ahora descompuesto explícitamente.
+"""
+
+FARMING_CORRIDOR_RADIUS: float = 11.8
+"""
+Radio sensor del robot hacia el corredor lateral (m). Componente r_I del modelo ri + rs.
+
+El rango efectivo de detección es FARMING_CORRIDOR_RADIUS + FARMING_OBJECT_STIMULUS_RADIUS
+= 12.0 m — igual al valor original, ahora descompuesto explícitamente.
+Debe superar a FARMING_INFLUENCE_RADIUS para que el robot siempre tenga
+señal de navegación de área aunque no vea objetos individuales.
 """
 
 # ── Limite de iteraciones ──────────────────────────────────────────────────────
+
+FARMING_DEFAULT_INFLUENCE_RADIUS: float = 7.8
+"""
+Radio de influencia por defecto del robot en farming (m). Componente r_I.
+
+Valor usado cuando no se especifica i_r en run(). El rango efectivo de
+detección de objetos es i_r + FARMING_OBJECT_STIMULUS_RADIUS = 8.0 m.
+Ajustable según el alcance real del sensor del robot (max ~4 m para
+ultrasónico, mayor para LiDAR/ToF).
+"""
+
+FARMING_CORRIDOR_RATIO: float = 1.5
+"""
+Ratio corredor / objeto para el radio de detección de zona de corredor.
+
+corridor_radius = i_r * FARMING_CORRIDOR_RATIO
+Preserva la relación corredor > objeto para cualquier valor de i_r,
+garantizando que el robot siempre tenga señal de navegación de área
+aunque no detecte objetos individuales.
+Valor 1.5 reproduce el comportamiento original (12.0 / 8.0 = 1.5).
+"""
 
 FARMING_ITERS_PER_TRIP: int = 8000
 """

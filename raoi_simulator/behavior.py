@@ -258,22 +258,29 @@ def detect_influence(
     fov: dict,
     n_repulsion: int,
     n_walls: int,
+    stimulus_radius: float = 0.0,
 ) -> tuple[float, float, int]:
     """
     Determina si el robot detecta la fuente de influencia y calcula el vector.
 
-    La influencia solo se activa si no hay vecinos ni paredes en zona de
-    repulsión, y si la fuente está dentro del radio y del campo de visión.
+    La detección ocurre cuando la zona sensorial del robot (r_I = influence_radius)
+    intersecta el radio físico del estímulo (r_s = stimulus_radius):
+        dist(robot, estímulo) ≤ r_I + r_s
+    Con r_s = 0 se recupera el comportamiento original (detección por punto).
+
+    Solo se activa si no hay vecinos ni paredes en zona de repulsión, y si la
+    fuente está dentro del rango efectivo y del campo de visión.
     El ángulo percibido incluye ruido gaussiano (config.INFLUENCE_NOISE_AMP).
 
     Args:
         robot_pos:          Posición [x, y] del robot (m).
         robot_theta:        Orientación del robot (rad).
         influence_position: Posición [x, y] de la fuente (m).
-        influence_radius:   Radio de detección de la fuente (m).
+        influence_radius:   Radio sensorial del robot r_I (m).
         fov:                Dict de campos de visión.
         n_repulsion:        Número de vecinos repulsivos.
         n_walls:            Número de paredes detectadas.
+        stimulus_radius:    Radio físico del estímulo r_s (m). Default 0.
 
     Returns:
         distance       : Distancia real a la fuente (m), sin ruido.
@@ -291,11 +298,12 @@ def detect_influence(
 
     noise = np.random.normal(0.0, config.INFLUENCE_NOISE_AMP)
 
-    detected = 0
+    detected  = 0
     angle_out = angle
 
+    effective_range = influence_radius + stimulus_radius
     if (i_diff < fov["fov_influence"] / 2
-            and distance <= influence_radius
+            and distance <= effective_range
             and n_repulsion == 0 and n_walls == 0):
         angle_out = wrap_angle(angle + noise)
         detected  = 1
@@ -313,24 +321,27 @@ def select_voltage(
     influence_radius: float,
     noise: float,
     voltages: dict,
+    stimulus_radius: float = 0.0,
 ) -> np.ndarray:
     """
     Calcula los voltajes de rueda [u_r, u_l] para el robot.
 
-    El voltaje base se selecciona según la zona RAOI dominante. Un controlador
-    proporcional (config.KP_TURN) añade un diferencial entre ruedas para
-    generar la velocidad angular necesaria para girar hacia la dirección
-    deseada. Los voltajes se saturan al rango físico [V_repulsion, V_attraction].
+    El voltaje base se selecciona según la zona RAOI dominante. Cuando la
+    zona I está activa, el voltaje se escala con la distancia normalizada
+    al estímulo usando el rango efectivo r_I + r_s (influence_radius +
+    stimulus_radius) como referencia: voltaje mínimo en el borde de
+    detección (dist = r_I + r_s) y voltaje máximo encima del estímulo
+    (dist = 0). Con stimulus_radius = 0 se recupera el comportamiento original.
 
     Args:
         active_vectors:    Zonas RAOI activas del robot.
-        desired_theta:     Dirección de movimiento deseada calculada por RAOI (rad).
-        theta_before_raoi: Orientación del robot antes de aplicar RAOI (rad).
-                           Usado para calcular el error angular real.
+        desired_theta:     Dirección de movimiento deseada (rad).
+        theta_before_raoi: Orientación antes de aplicar RAOI (rad).
         influence_distance: Distancia real a la fuente de influencia (m).
-        influence_radius:   Radio de detección de la fuente (m).
+        influence_radius:   Radio sensorial del robot r_I (m).
         noise:             Ruido blanco del paso actual (V).
         voltages:          Dict de voltajes de referencia (config.VOLTAGE).
+        stimulus_radius:   Radio físico del estímulo r_s (m). Default 0.
 
     Returns:
         Array [u_r, u_l], shape (2,).
@@ -338,7 +349,8 @@ def select_voltage(
     if "R" in active_vectors:
         v_base = voltages["repulsion"] + noise
     elif "I" in active_vectors:
-        n      = normalize(influence_distance, 0.0, max(influence_radius, 1e-9))
+        effective_range = influence_radius + stimulus_radius
+        n      = normalize(influence_distance, 0.0, max(effective_range, 1e-9))
         v_base = denormalize(n, voltages["repulsion"], voltages["attraction"]) + noise
     elif "A" in active_vectors:
         v_base = voltages["attraction"] + noise
