@@ -22,15 +22,24 @@ O desde código externo:
         r_r=0.1, o_r=0.5, a_r=1.5,
         animation=True,
     )
+
+    # Simulación de prey-predator directa
+    from raoi_simulator.prey_predator import single_run as pp_single_run
+    report, alive_report, metrics = pp_single_run(
+        n_predators=6, n_preys=1,
+        r_r=0.1, o_r=0.5, a_r=1.5, i_r=2.0, prey_r_r=0.6,
+        animation=True,
+    )
 """
 
-from raoi_simulator.aggregation import single_run as agg_single, statistical_run as agg_stat
-from raoi_simulator.foraging    import single_run as for_single, statistical_run as for_stat
-from raoi_simulator.farming     import single_run as farm_single, statistical_run as farm_stat
+from raoi_simulator.aggregation    import single_run as agg_single,   statistical_run as agg_stat
+from raoi_simulator.foraging       import single_run as for_single,   statistical_run as for_stat
+from raoi_simulator.farming        import single_run as farm_single,  statistical_run as farm_stat
+from raoi_simulator.prey_predator  import single_run as pp_single,    statistical_run as pp_stat
 
 
 def main() -> None:
-    """Menú interactivo del simulador RAOI — Aggregation, Foraging y Farming."""
+    """Menú interactivo del simulador RAOI — Aggregation, Foraging, Farming y Prey-Predator."""
     menu = """
     ╔══════════════════════════════════════════════════╗
     ║       RAOI Swarm Simulator — Main Menu           ║
@@ -47,7 +56,11 @@ def main() -> None:
     ║    5. Single simulation                          ║
     ║    6. Statistical run (multiple replicas)        ║
     ╠══════════════════════════════════════════════════╣
-    ║    7. Exit                                       ║
+    ║  Prey-Predator task                              ║
+    ║    7. Single simulation                          ║
+    ║    8. Statistical run (multiple replicas)        ║
+    ╠══════════════════════════════════════════════════╣
+    ║    9. Exit                                       ║
     ╚══════════════════════════════════════════════════╝
     """
     print(menu)
@@ -93,9 +106,20 @@ def main() -> None:
             farm_stat(replicas)
             break
         elif choice == 7:
+            pp_single()
+            break
+        elif choice == 8:
+            try:
+                replicas = int(input("Number of replicas: "))
+            except ValueError:
+                print("Invalid number.")
+                continue
+            pp_stat(replicas)
+            break
+        elif choice == 9:
             break
         else:
-            print("Invalid option. Choose 1–7.")
+            print("Invalid option. Choose 1–9.")
 
 
 if __name__ == "__main__":

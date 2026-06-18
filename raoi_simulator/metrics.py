@@ -447,3 +447,64 @@ def farming_metrics(
         "delivered": n_delivered,
         "cohesion":  float(np.mean(cohs)),
     }
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Métricas exclusivas de la tarea de PREY-PREDATOR (paper 2021b)
+# ══════════════════════════════════════════════════════════════════════════════
+
+def prey_predator_metrics(
+    report: np.ndarray,
+    alive_report: np.ndarray,
+    n_predators: int,
+    n_preys: int,
+    capture_time: np.ndarray,
+    iterations: int,
+) -> dict:
+    """
+    Calcula métricas de desempeño para la tarea de prey-predator.
+
+    Se reutilizan las métricas ya existentes del simulador (cohesión y área
+    cubierta, aplicadas solo a los predadores) en lugar de implementar las
+    métricas exactas del paper 2021b (centro de masa, dispersión, elipse).
+    Esas métricas adicionales pueden integrarse en una iteración futura.
+
+    Args:
+        report:       Estado completo de todos los robots, shape (T, N, 8).
+                      Predadores en [0, n_predators), presas en [n_predators, N).
+        alive_report: Estado vivo/capturada de cada presa por iteración,
+                      shape (T, n_preys), booleano.
+        n_predators:  Número de robots predadores.
+        n_preys:      Número de robots presa.
+        capture_time: Iteración de captura de cada presa, shape (n_preys,).
+                      Vale `iterations` (o max_iter) si nunca fue capturada.
+        iterations:   Número real de iteraciones ejecutadas.
+
+    Returns:
+        Dict con:
+          'capture_time' : iteración en que la última presa fue capturada,
+                           o `iterations` si no todas fueron capturadas (int).
+          'cohesion'     : cohesión media de los predadores (float, m).
+          'swarm_area'   : área media cubierta por los predadores (float, m²).
+          'n_captured'   : número de presas capturadas al finalizar (int).
+    """
+    pred_positions = report[:, :n_predators, :2]
+
+    cohs  = np.array([cohesion(pred_positions[t]) for t in range(iterations)])
+    areas = np.array([swarm_area(pred_positions[t]) for t in range(iterations)])
+
+    n_captured = int(np.sum(~alive_report[-1])) if n_preys > 0 else 0
+
+    # Si todas las presas fueron capturadas, el tiempo de captura es el de
+    # la última en caer; si alguna sobrevivió, se usa `iterations` (peor caso).
+    if n_captured == n_preys:
+        capture_t = int(np.max(capture_time))
+    else:
+        capture_t = int(iterations)
+
+    return {
+        "capture_time": capture_t,
+        "cohesion":     float(np.mean(cohs)),
+        "swarm_area":   float(np.mean(areas)),
+        "n_captured":   n_captured,
+    }

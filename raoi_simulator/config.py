@@ -587,3 +587,126 @@ sin lograr recoger el objeto, libera el target y reasigna al siguiente objeto
 disponible mas cercano en una franja diferente. Evita que objetos de franjas
 internas queden inalcanzables de forma indefinida.
 """
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Parámetros exclusivos de la tarea de PREY-PREDATOR (paper 2021b)
+# ══════════════════════════════════════════════════════════════════════════════
+# Predadores: RAOI completo (R, O, A entre ellos; I apunta a la presa más
+# cercana detectada, tratada como estímulo móvil con el modelo ri+rs).
+# Presas: solo repulsión (huyen de predadores, paredes y otras presas);
+# sin orientación, atracción ni influencia. Sin repulsión activa, exploran
+# libremente con el mismo mecanismo de random-walk que el resto del simulador.
+#
+# Condición de captura — "sectores de escape": cada predador dentro del
+# radio de cooperación bloquea un arco angular alrededor de la presa; cada
+# pared cercana bloquea el arco que apunta hacia afuera del área. Si el hueco
+# libre máximo entre los arcos bloqueados es menor al umbral, y hay al menos
+# MIN_PREDATORS_FOR_CAPTURE predadores cooperando, la presa queda atrapada
+# (cubre tanto "rodeada en el centro" como "arrinconada en una pared" con la
+# misma fórmula).
+
+PREY_STIMULUS_RADIUS: float = 0.3
+"""
+Radio de "brillo" de la presa como estímulo de influencia (m). Componente r_s.
+
+La presa emite señal omnidireccional (FOV 360°) — los predadores la detectan
+cuando su sensor (i_r, parámetro de run()) toca este radio:
+    dist(predador, presa) ≤ i_r + PREY_STIMULUS_RADIUS
+Análogo a la baliza de aggregation.
+"""
+
+PREY_REPULSION_RADIUS_RECOMMENDED: float = 0.6
+"""
+Valor recomendado (no forzado) para el radio adicional de repulsión de la
+presa (prey_r_r en run()), mostrado como sugerencia en el prompt de consola.
+
+Se recomienda que sea mayor que el r_r típico de los predadores para que la
+presa empiece a huir desde más lejos que la distancia de colisión física
+entre predadores. El valor final lo decide el usuario en cada corrida.
+"""
+
+COOPERATION_RADIUS_USES_ATTRACTION: bool = True
+"""
+Si True, el radio de cooperación para la detección de encierro (cuántos
+predadores "cuentan" para bloquear un sector angular) reutiliza r_attraction
+(a_r + ROBOT_BODY_RADIUS) — el mismo radio donde los predadores ya se
+consideran agrupados. Evita introducir un parámetro arbitrario adicional.
+"""
+
+ENCIRCLEMENT_BLOCK_MODEL: str = "geometric"
+"""
+Modelo usado para el ancho angular que bloquea cada predador alrededor de
+la presa. "geometric" calcula el ancho dinámicamente según la distancia
+real: half_width = asin(r_repulsion_predator / distancia), igual que el
+ángulo subtendido por un obstáculo circular. Un predador que toca a la
+presa bloquea hasta 180°; uno lejano bloquea un arco angosto. Este modelo
+reemplazó a un ángulo fijo (40°) que en pruebas resultó insuficiente para
+producir capturas incluso con varios predadores en contacto directo —
+el bloqueo angular real de un robot depende físicamente de cuán cerca
+está, no es una constante independiente de la distancia.
+"""
+
+WALL_BLOCK_ANGLE: float = math.radians(180)
+"""
+Ancho angular (rad) que bloquea una pared detectada cerca de la presa.
+Centrado en la dirección que apunta hacia afuera del área (perpendicular
+a la pared). Una pared bloquea efectivamente medio círculo de escape.
+"""
+
+ENCIRCLEMENT_GAP_THRESHOLD: float = math.radians(20)
+"""
+Hueco angular libre máximo (rad) por debajo del cual la presa se considera
+sin ruta de escape. Si el espacio libre más grande entre todos los arcos
+bloqueados (predadores + paredes) es menor a este umbral, la presa es
+capturada en esa iteración.
+
+Reducido de 30° a 20° para exigir un cerco genuinamente cerrado — con 30°
+una presa todavía tenía un hueco angular notorio (equivalente a ~0.5 m de
+ancho libre a 1.5 m de distancia) y se consideraba "atrapada" de forma
+permisiva.
+"""
+
+MIN_PREDATORS_FOR_CAPTURE: int = 3
+"""
+Número mínimo de predadores dentro del radio de cooperación requerido para
+que la captura sea válida. Evita que una presa arrinconada sin suficientes
+predadores cerca se marque como capturada solo por geometría de pared.
+
+Aumentado de 2 a 3 — con solo 2 predadores cooperando el cerco rara vez es
+genuinamente inescapable; el paper describe la captura como un esfuerzo
+colectivo de varios robots, no de un par.
+"""
+
+PREY_SPEED_FACTOR: float = 1.15
+"""
+Factor multiplicativo aplicado a config.VOLTAGE para las presas, dándoles
+una ventaja de velocidad moderada sobre los predadores (que usan los
+voltajes base sin escalar). Con los voltajes de referencia actuales
+(15-30 cm/s) el resultado se mantiene muy por debajo de V_MAX_LINEAR
+(0.5 m/s), así que el incremento se refleja realmente en la velocidad
+lineal sin saturar el límite físico.
+"""
+
+PREY_PREDATOR_ITERS_PER_CAPTURE: int = 600
+"""
+Iteraciones estimadas para que el enjambre de predadores capture una presa,
+usado en el cálculo dinámico de max_iter:
+    max_iter = max(PREY_PREDATOR_MIN_ITER, n_preys * ITERS_PER_CAPTURE)
+"""
+
+PREY_PREDATOR_MIN_ITER: int = 1500
+"""Piso mínimo de iteraciones para prey-predator."""
+
+PREY_PREDATOR_PRED_SPAWN_SIDE: float = AREA_LIMITS * SPAWN_FRACTION
+"""
+Lado (m) del cuadrado de spawn de los predadores, en la esquina suroeste
+del área — mismo criterio que AGGREGATION_SPAWN_SIDE, igual que el resto
+de las tareas del simulador.
+"""
+
+PREY_PREDATOR_PREY_SPAWN_SIDE: float = AREA_LIMITS * SPAWN_FRACTION * 0.6
+"""
+Lado (m) del cuadrado de spawn de las presas, centrado en el área
+(área_limits/2, área_limits/2). Más pequeño que el de los predadores ya
+que normalmente hay menos presas que predadores.
+"""
