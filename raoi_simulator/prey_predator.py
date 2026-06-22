@@ -980,10 +980,10 @@ def statistical_run(
         running_mean[r] = np.mean(metrics_report[: r + 1], axis=0)
 
     print(f"\n  Replicas completed in {elapsed:.2f} s")
-    print(f"  Mean capture_time : {final_mean[0]:.2f} iter")
-    print(f"  Mean cohesion     : {final_mean[1]:.3f} m")
-    print(f"  Mean swarm_area   : {final_mean[2]:.3f} m²")
-    print(f"  Mean n_captured   : {final_mean[3]:.2f}/{n_preys}\n")
+    print(f"  Mean completion_time  : {final_mean[0]:.2f} iter")
+    print(f"  Mean success_fraction : {final_mean[1]:.3f}")
+    print(f"  Mean cohesion_mean    : {final_mean[2]:.3f} m")
+    print(f"  Mean n_captured       : {final_mean[3]:.2f}/{n_preys}\n")
 
     np.save("prey_predator_metrics_report", metrics_report)
 

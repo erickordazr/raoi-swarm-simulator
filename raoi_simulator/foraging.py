@@ -493,9 +493,11 @@ def run(
                     carrying[i]     = -1
                     nest_remaining -= 1
                     last_delivery_t = t
-                    collected_objects[i, 0] += 1
+                    # Nota: NO se incrementa collected_objects[i,0] aquí —
+                    # el acumulador continuo de abajo (if grip_state==1) ya
+                    # contabiliza este paso ANTES de que grip_state cambie a 0.
 
-            # Acumular tiempo de transporte
+            # Acumular tiempo de transporte (iteraciones cargando un objeto)
             if grip_state[i] == 1:
                 collected_objects[i, 0] += 1
 

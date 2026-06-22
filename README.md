@@ -24,17 +24,20 @@ El modelo extiende las reglas de Reynolds (1987) y Couzin et al. (2002) incorpor
 ## Características
 
 - **Modelo RAOI completo** con cuatro zonas de percepción: Repulsión, Orientación, Atracción e Influencia.
-- **Modelo dinámico realista**: robot diferencial con masa, inercia y motores DC (parámetros del Khepera III / e-puck).
+- **Modelo dinámico realista**: robot diferencial con masa, inercia y motores DC.
 - **Integrador RK4 vectorizado** con subdivisiones configurables para precisión numérica.
-- **Dos variantes de tarea** implementadas:
+- **Cuatro variantes de tarea** implementadas:
   - `aggregation` — Localización de una fuente de influencia.
   - `foraging` — Búsqueda, recolección y transporte de objetos al nido.
+  - `farming` — Foraging con múltiples parcelas agrícolas con obstáculos de repulsión.
+  - `prey_predator` — Caza cooperativa con encierro angular configurable.
+- **Detección ri+rs**: modelo de sensor + radio físico del estímulo para las cuatro tareas.
 - **Gestión de paredes** como vecinos virtuales RAOI, sin lógica especial.
 - **Campo de visión (FOV) configurable** por zona de percepción.
 - **Inercia adaptativa**: el peso de inercia escala automáticamente con el peso dominante.
 - **Animación en tiempo real** con Pygame y grabación de video con OpenCV.
 - **Snapshots estáticos** para publicación con Matplotlib.
-- **Métricas descriptivas** compatibles con optimización multi-objetivo (paper 2024).
+- **Métricas descriptivas** compartidas entre las 4 tareas + específicas por tarea.
 - **Barra de progreso** en consola para simulaciones simples y estadísticas.
 - **API pura** (`run()`) sin I/O, lista para conectar con optimizadores externos.
 - **Semillas independientes por réplica** para reproducibilidad estadística.
@@ -50,13 +53,16 @@ raoi_simulator/
 │   ├── config.py            Todos los parámetros (modelo, escenario, visualización)
 │   ├── dynamics.py          Modelo dinámico RK4 vectorizado + DynamicsConstants
 │   ├── behavior.py          Reglas RAOI stateless (vectores, dirección, voltaje)
-│   ├── environment.py       Detección de paredes como vecinos virtuales
+│   ├── environment.py       Detección de paredes y parcelas como vecinos virtuales
 │   ├── metrics.py           Métricas descriptivas compartidas y específicas por tarea
-│   ├── aggregation.py       Simulación de tarea de agregación
-│   ├── foraging.py          Simulación de tarea de foraging
+│   ├── aggregation.py       Tarea de localización / agregación
+│   ├── foraging.py          Tarea de recolección con FSM por robot
+│   ├── farming.py           Tarea de recolección con parcelas agrícolas
+│   ├── prey_predator.py     Tarea de caza cooperativa depredador-presa
 │   └── visualization.py     Animación Pygame + grabación OpenCV + snapshots Matplotlib
 ├── main.py                  Menú interactivo
 ├── requirements.txt
+├── .gitignore
 └── README.md
 ```
 
@@ -67,11 +73,13 @@ raoi_simulator/
 | `config.py` | Único punto de configuración. Ningún módulo contiene valores literales. |
 | `behavior.py` | Cálculo de vectores RAOI y selección de voltajes. Completamente stateless. |
 | `dynamics.py` | Integración RK4 del modelo diferencial. Stateless, vectorizado sobre N robots. |
-| `environment.py` | Detección de paredes y su representación como puntos virtuales. |
-| `metrics.py` | Funciones objetivo para optimización. Stateless, reciben arrays y devuelven escalares. |
+| `environment.py` | Detección de paredes y parcelas como puntos virtuales de repulsión. |
+| `metrics.py` | Métricas descriptivas compartidas + específicas por tarea. Stateless. |
 | `aggregation.py` | Loop principal de agregación + runners con barra de progreso. |
 | `foraging.py` | Loop principal de foraging con FSM por robot + runners. |
-| `visualization.py` | Toda la lógica de renderizado. Separada de la lógica de simulación. |
+| `farming.py` | Loop principal de farming con parcelas agrícolas + runners. |
+| `prey_predator.py` | Loop principal de caza cooperativa con encierro angular + runners. |
+| `visualization.py` | Toda la lógica de renderizado, separada de la lógica de simulación. |
 
 ---
 
@@ -126,14 +134,22 @@ python main.py
 ║    3. Single simulation                          ║
 ║    4. Statistical run (multiple replicas)        ║
 ╠══════════════════════════════════════════════════╣
-║    5. Exit                                       ║
+║  Farming task                                    ║
+║    5. Single simulation                          ║
+║    6. Statistical run (multiple replicas)        ║
+╠══════════════════════════════════════════════════╣
+║  Prey-Predator task                              ║
+║    7. Single simulation                          ║
+║    8. Statistical run (multiple replicas)        ║
+╠══════════════════════════════════════════════════╣
+║    9. Exit                                       ║
 ╚══════════════════════════════════════════════════╝
 ```
 
 ### Desde código
 
 ```python
-# Aggregation — simulación simple
+# Aggregation
 from raoi_simulator.aggregation import single_run
 
 report, data, metrics = single_run(
@@ -143,15 +159,7 @@ report, data, metrics = single_run(
 )
 print(f"Localización en iteración: {metrics['completion_time']}")
 
-# Aggregation — múltiples réplicas
-from raoi_simulator.aggregation import statistical_run
-
-data_report, data_mean, metrics_report, running_mean, final_mean = statistical_run(
-    replicas=30, iterations=500, individuals=20,
-    r_r=0.1, o_r=0.5, a_r=1.5, i_r=2.0,
-)
-
-# Foraging — simulación simple
+# Foraging
 from raoi_simulator.foraging import single_run as foraging_run
 
 report, objects_report, metrics = foraging_run(
@@ -160,6 +168,26 @@ report, objects_report, metrics = foraging_run(
     animation=True,
 )
 print(f"Objetos entregados: {metrics['delivered']}/20")
+
+# Farming
+from raoi_simulator.farming import single_run as farming_run
+
+report, objects_report, metrics = farming_run(
+    n_objects=12, n_plots=3, individuals=10,
+    r_r=0.2, o_r=0.6, a_r=1.2,
+    animation=True,
+)
+print(f"Balance por parcela: {metrics['plot_balance_std']:.3f}")
+
+# Prey-Predator
+from raoi_simulator.prey_predator import single_run as pp_run
+
+report, alive_report, metrics = pp_run(
+    n_predators=6, n_preys=2,
+    r_r=0.15, o_r=0.5, a_r=1.5, i_r=2.0, prey_r_r=0.6,
+    animation=True,
+)
+print(f"Capturadas: {metrics['n_captured']}/{2}")
 
 # API pura para optimizadores externos (sin I/O)
 from raoi_simulator.aggregation import run

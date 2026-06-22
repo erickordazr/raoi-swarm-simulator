@@ -38,6 +38,11 @@ from .farming import (
     single_run      as farming_single_run,
     statistical_run as farming_statistical_run,
 )
+from .prey_predator import (
+    run             as prey_predator_run,
+    single_run      as prey_predator_single_run,
+    statistical_run as prey_predator_statistical_run,
+)
 from . import config, metrics, behavior, dynamics, environment, visualization
 
 __all__ = [
@@ -53,6 +58,10 @@ __all__ = [
     "farming_run",
     "farming_single_run",
     "farming_statistical_run",
+    # Prey-Predator
+    "prey_predator_run",
+    "prey_predator_single_run",
+    "prey_predator_statistical_run",
     # Módulos
     "config",
     "metrics",
