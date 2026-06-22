@@ -82,7 +82,6 @@ def _detect_influence_foraging(
     fov_influence: float,
     n_repulsion: int,
     n_walls: int,
-    stimulus_radius: float = 0.0,
 ) -> tuple[float, float, int]:
     """
     Detecta si el robot percibe un objetivo (objectbox o nest) y devuelve el vector.
@@ -92,19 +91,14 @@ def _detect_influence_foraging(
     No añade ruido al ángulo para mantener la navegación estable durante el
     transporte — el ruido del sensor de influencia aplica solo en aggregation.
 
-    La detección usa el modelo ri + rs: el robot detecta el objetivo cuando
-    su zona sensorial (r_I = target_radius) intersecta el radio físico del
-    objetivo (r_s = stimulus_radius). Con stimulus_radius=0 comportamiento original.
-
     Args:
         robot_pos:      Posición [x, y] del robot (m).
         robot_theta:    Orientación del robot (rad).
         target_pos:     Posición [x, y] del objetivo.
-        target_radius:  Radio sensorial del robot r_I hacia el objetivo (m).
+        target_radius:  Radio de detección del objetivo (m).
         fov_influence:  Campo de visión de la zona de influencia (rad).
         n_repulsion:    Número de vecinos en zona R.
         n_walls:        Número de paredes detectadas.
-        stimulus_radius: Radio físico del objetivo r_s (m). Default 0.
 
     Returns:
         distance : Distancia real al objetivo (m).
@@ -120,10 +114,9 @@ def _detect_influence_foraging(
     gamma  = wrap_angle(robot_theta - angle)
     i_diff = min(beta, gamma)
 
-    effective_range = target_radius + stimulus_radius
     detected = 0
     if (i_diff < fov_influence / 2
-            and distance <= effective_range
+            and distance <= target_radius
             and n_repulsion == 0 and n_walls == 0):
         detected = 1
 
@@ -165,7 +158,6 @@ def run(
     r_r:         float,
     o_r:         float,
     a_r:         float,
-    i_r:         float,
     animation:   bool,
     seed:        Optional[int] = None,
     progress_callback: Optional[Callable[[int, int], None]] = None,
@@ -188,9 +180,6 @@ def run(
         r_r:  Radio adicional de repulsión   (m, se suma a ROBOT_BODY_RADIUS).
         o_r:  Radio adicional de orientación (m, se suma a ROBOT_BODY_RADIUS).
         a_r:  Radio adicional de atracción   (m, se suma a ROBOT_BODY_RADIUS).
-        i_r:  Radio sensorial del robot r_I (m). Controla el alcance de
-              detección de objetos y objectbox. El rango efectivo es
-              i_r + r_s por target. Independiente del nest_radius.
         animation: Si True, reproduce la animación Pygame al terminar.
         seed: Semilla aleatoria. None → usa config.SEED.
         progress_callback: Función opcional f(t, max_iter) llamada al final
@@ -229,15 +218,13 @@ def run(
         trips_per_robot * config.FORAGING_ITERS_PER_TRIP,
     )
     nest_pos      = np.array(config.FORAGING_NEST_POSITION, dtype=float)
-    nest_radius   = config.FORAGING_NEST_RADIUS   # sensor-independiente (nest beacon)
+    nest_radius   = config.FORAGING_NEST_RADIUS
     nest_area     = config.FORAGING_NEST_AREA_SIDE
     box_center    = config.FORAGING_BOX_CENTER
     box_limits    = config.FORAGING_BOX_LIMITS
-    box_radius    = i_r                           # r_I del sensor del robot
+    box_radius    = config.FORAGING_BOX_RADIUS
     pick_radius   = config.FORAGING_PICK_RADIUS
     deposit_radius= config.FORAGING_DEPOSIT_RADIUS
-    r_s_object    = config.FORAGING_OBJECT_STIMULUS_RADIUS
-    r_s_nest      = config.FORAGING_NEST_STIMULUS_RADIUS
 
     # ── Constantes dinámicas precalculadas ────────────────────────────────────
     dyn = DynamicsConstants()
@@ -320,7 +307,8 @@ def run(
     dir_explore = C[:, 3].copy()
 
     # ── Loop principal ────────────────────────────────────────────────────────
-    nest_remaining = n_objects    # objetos pendientes de entrega
+    nest_remaining  = n_objects    # objetos pendientes de entrega
+    last_delivery_t = max_iter     # iteración de la última entrega (completion_time)
     t = 0
 
     while nest_remaining > 0 and t < max_iter:
@@ -361,28 +349,23 @@ def run(
 
                     if target_object[i] >= 0:
                         target_pos    = objects_pos[target_object[i]]
-                        target_radius = i_r               # alcance real del sensor del robot
-                        target_stim_r = r_s_object
+                        target_radius = pick_radius * 6   # radio de detección más amplio
                     else:
                         target_pos    = objectbox_center  # no quedan objetos
                         target_radius = box_radius
-                        target_stim_r = r_s_object
                 else:
                     target_object[i] = -1  # resetear al salir del box
                     target_pos    = objectbox_center
                     target_radius = box_radius
-                    target_stim_r = r_s_object
             else:
                 target_pos    = nest_pos
                 target_radius = nest_radius
-                target_stim_r = r_s_nest
 
             inf_dist, inf_angle, inf_detected = _detect_influence_foraging(
                 C[i, :2], C[i, 3],
                 target_pos, target_radius,
                 fov["fov_influence"],
                 neighbors["n_rep"], len(walls),
-                stimulus_radius=target_stim_r,
             )
 
             # ── Construcción de vectores RAOI activos ─────────────────────────
@@ -463,7 +446,6 @@ def run(
                 active,
                 desired_thetas[i], theta_before,
                 inf_dist, target_radius, noise, voltages,
-                stimulus_radius=target_stim_r,
             )
 
         # ── Integración dinámica ──────────────────────────────────────────────
@@ -510,6 +492,7 @@ def run(
                     nest_influence[i] = 0
                     carrying[i]     = -1
                     nest_remaining -= 1
+                    last_delivery_t = t
                     collected_objects[i, 0] += 1
 
             # Acumular tiempo de transporte
@@ -544,15 +527,14 @@ def run(
 
     # ── Métricas ──────────────────────────────────────────────────────────────
     foraging_result = mtr.foraging_metrics(
-        report          = report,
-        objects_report  = objects_report,
+        report            = report,
+        objects_report    = objects_report,
         collected_objects = collected_objects,
-        n_objects       = n_objects,
-        individuals     = individuals,
-        iterations      = t,
-        nest_pos        = list(nest_pos),
-        nest_radius     = nest_radius,
-        delivered       = delivered,
+        n_objects         = n_objects,
+        individuals       = individuals,
+        iterations        = t,
+        last_delivery_t   = last_delivery_t,
+        delivered         = delivered,
     )
 
     # ── Animación ─────────────────────────────────────────────────────────────
@@ -613,7 +595,7 @@ def _print_results_foraging(
     """
     W = 50
     sep = "━" * W
-    tag = "✓ tarea completada" if metrics["f6"] == 0 else f"✗ {metrics['f6']:.0f} obj no entregados"
+    tag = "✓ tarea completada" if metrics["objects_undelivered"] == 0 else f"✗ {metrics['objects_undelivered']:.0f} obj no entregados"
     ms_iter = elapsed / max(iterations, 1) * 1000
 
     print(f"\n{sep}")
@@ -624,14 +606,18 @@ def _print_results_foraging(
     print(f"  r_repulsion   : {r_r:.3f} m    r_orientation: {o_r:.3f} m")
     print(f"  r_attraction  : {a_r:.3f} m")
     print(sep)
-    print(f"  f1  Total iterations   : {metrics['f1']:>6}  {tag}")
-    print(f"  f2  Energy             : {metrics['f2']:>9.3f}")
-    print(f"  f3  N robots           : {metrics['f3']:>6.0f}")
-    print(f"  f4  Task inefficiency  : {metrics['f4']:>9.3f}")
-    print(f"  f5  Load balance std   : {metrics['f5']:>9.3f}")
-    print(f"  f6  Undelivered objs   : {metrics['f6']:>6.0f}")
-    print(f"  Delivered              : {metrics['delivered']:>4} / {n_objects}")
-    print(f"  Cohesion  (mean)       : {metrics['cohesion']:>9.3f} m")
+    print(f"  completion_time         : {metrics['completion_time']:>6}  {tag}")
+    print(f"  success_fraction        : {metrics['success_fraction']:>9.3f}")
+    print(f"  mean_transport_fraction : {metrics['mean_transport_fraction']:>9.3f}")
+    print(f"  idle_fraction           : {metrics['idle_fraction']:>9.3f}")
+    print(f"  load_balance_std        : {metrics['load_balance_std']:>9.3f}")
+    print(f"  mean_search_time        : {metrics['mean_search_time']:>9.1f} iter")
+    print(f"  mean_delivery_time      : {metrics['mean_delivery_time']:>9.1f} iter")
+    print(f"  objects_undelivered     : {metrics['objects_undelivered']:>6.0f}")
+    print(f"  Delivered               : {metrics['delivered']:>4} / {n_objects}")
+    print(f"  cohesion_mean           : {metrics['cohesion_mean']:>9.3f} m")
+    print(f"  swarm_area_mean         : {metrics['swarm_area_mean']:>9.3f} m²")
+    print(f"  mean_speed              : {metrics['mean_speed']:>9.3f} m/s")
     print(sep)
     print(f"  Runtime : {elapsed:.2f} s   ({ms_iter:.1f} ms/iter)")
     print(f"{sep}\n")
@@ -686,7 +672,6 @@ def single_run(
     r_r:         Optional[float] = None,
     o_r:         Optional[float] = None,
     a_r:         Optional[float] = None,
-    i_r:         Optional[float] = None,
     animation:   Optional[bool]  = None,
 ) -> tuple:
     """
@@ -699,7 +684,6 @@ def single_run(
         n_objects:   Número de objetos a recolectar.
         individuals: Número de robots.
         r_r, o_r, a_r: Radios adicionales RAOI (m).
-        i_r:         Radio sensorial del robot r_I (m).
         animation:   True para mostrar animación al terminar.
 
     Returns:
@@ -731,13 +715,12 @@ def single_run(
             if ans in ("YES", "NO"):
                 return ans == "YES"
 
-    n_objects   = _int  ("Objects: ",                  n_objects)
-    individuals = _int  ("Individuals: ",               individuals)
-    r_r         = _float("Repulsion radius (m): ",      r_r)
-    o_r         = _float("Orientation radius (m): ",    o_r)
-    a_r         = _float("Attraction radius (m): ",     a_r)
-    i_r         = _float("Influence radius (m): ",      i_r)
-    animation   = _bool ("Animation? (YES/NO): ",       animation)
+    n_objects   = _int  ("Objects: ",             n_objects)
+    individuals = _int  ("Individuals: ",          individuals)
+    r_r         = _float("Repulsion radius (m): ", r_r)
+    o_r         = _float("Orientation radius (m):",o_r)
+    a_r         = _float("Attraction radius (m): ",a_r)
+    animation   = _bool ("Animation? (YES/NO): ",  animation)
 
     max_iter = max(
         config.FORAGING_MIN_ITER,
@@ -764,7 +747,7 @@ def single_run(
 
     t0 = time.time()
     report, objects_report, metrics = run(
-        n_objects, individuals, r_r, o_r, a_r, i_r, animation,
+        n_objects, individuals, r_r, o_r, a_r, animation,
         progress_callback=_cb,
     )
     # Cerrar la barra al número real de iteraciones
@@ -791,7 +774,6 @@ def statistical_run(
     r_r:         Optional[float] = None,
     o_r:         Optional[float] = None,
     a_r:         Optional[float] = None,
-    i_r:         Optional[float] = None,
 ) -> tuple:
     """
     Ejecuta múltiples réplicas de foraging con barra de progreso y tabla estadística.
@@ -825,12 +807,11 @@ def statistical_run(
             except ValueError:
                 print("  ✗ Ingresa un número (e.g. 0.5).")
 
-    n_objects   = _int  ("Objects: ",               n_objects)
-    individuals = _int  ("Individuals: ",             individuals)
-    r_r         = _float("Repulsion radius (m): ",    r_r)
-    o_r         = _float("Orientation radius (m): ",  o_r)
-    a_r         = _float("Attraction radius (m): ",   a_r)
-    i_r         = _float("Influence radius (m): ",    i_r)
+    n_objects   = _int  ("Objects: ",             n_objects)
+    individuals = _int  ("Individuals: ",          individuals)
+    r_r         = _float("Repulsion radius (m): ", r_r)
+    o_r         = _float("Orientation radius (m):",o_r)
+    a_r         = _float("Attraction radius (m): ",a_r)
 
     max_iter = max(
         config.FORAGING_MIN_ITER,
@@ -847,7 +828,7 @@ def statistical_run(
         ncols      = 72,
         colour     = "cyan",
     )
-    rep_bar.set_postfix(f1="—", obj=f"0/{n_objects}")
+    rep_bar.set_postfix(ct="—", obj=f"0/{n_objects}")
 
     t0 = time.time()
 
@@ -868,7 +849,7 @@ def statistical_run(
             _l[0] = t
 
         _, _, metrics = run(
-            n_objects, individuals, r_r, o_r, a_r, i_r,
+            n_objects, individuals, r_r, o_r, a_r,
             animation=False,
             seed=config.SEED + r,
             progress_callback=_cb,
@@ -876,10 +857,11 @@ def statistical_run(
         iter_bar.close()
 
         metrics_report[r] = [
-            metrics["f1"], metrics["f2"], metrics["f3"],
-            metrics["f4"], metrics["f5"], metrics["f6"],
+            metrics["completion_time"], metrics["success_fraction"],
+            metrics["mean_transport_fraction"], metrics["idle_fraction"],
+            metrics["load_balance_std"], metrics["objects_undelivered"],
         ]
-        rep_bar.set_postfix(f1=metrics["f1"], obj=f"{metrics['delivered']}/{n_objects}")
+        rep_bar.set_postfix(ct=metrics["completion_time"], obj=f"{metrics['delivered']}/{n_objects}")
         rep_bar.update(1)
 
     rep_bar.close()

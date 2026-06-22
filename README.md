@@ -34,7 +34,7 @@ El modelo extiende las reglas de Reynolds (1987) y Couzin et al. (2002) incorpor
 - **Inercia adaptativa**: el peso de inercia escala automáticamente con el peso dominante.
 - **Animación en tiempo real** con Pygame y grabación de video con OpenCV.
 - **Snapshots estáticos** para publicación con Matplotlib.
-- **Métricas f1–f6** compatibles con optimización multi-objetivo (paper 2024).
+- **Métricas descriptivas** compatibles con optimización multi-objetivo (paper 2024).
 - **Barra de progreso** en consola para simulaciones simples y estadísticas.
 - **API pura** (`run()`) sin I/O, lista para conectar con optimizadores externos.
 - **Semillas independientes por réplica** para reproducibilidad estadística.
@@ -51,7 +51,7 @@ raoi_simulator/
 │   ├── dynamics.py          Modelo dinámico RK4 vectorizado + DynamicsConstants
 │   ├── behavior.py          Reglas RAOI stateless (vectores, dirección, voltaje)
 │   ├── environment.py       Detección de paredes como vecinos virtuales
-│   ├── metrics.py           Métricas f1–f4 (aggregation) y f1–f6 (foraging)
+│   ├── metrics.py           Métricas descriptivas compartidas y específicas por tarea
 │   ├── aggregation.py       Simulación de tarea de agregación
 │   ├── foraging.py          Simulación de tarea de foraging
 │   └── visualization.py     Animación Pygame + grabación OpenCV + snapshots Matplotlib
@@ -141,7 +141,7 @@ report, data, metrics = single_run(
     r_r=0.1, o_r=0.5, a_r=1.5, i_r=2.0,
     animation=True,
 )
-print(f"Localización en iteración: {metrics['f1']}")
+print(f"Localización en iteración: {metrics['completion_time']}")
 
 # Aggregation — múltiples réplicas
 from raoi_simulator.aggregation import statistical_run
@@ -303,25 +303,54 @@ Todos los parámetros residen en `raoi_simulator/config.py`. Los más relevantes
 
 ## Métricas de desempeño
 
-### Aggregation (f1–f4)
+Todas las métricas usan nombres descriptivos. Las 4 tareas comparten un
+núcleo común de 5 métricas con la misma definición exacta, más métricas
+específicas según la naturaleza de cada tarea.
+
+### Núcleo común (las 4 tareas)
 
 | Métrica | Descripción | Objetivo |
-|---------|-------------|---------|
-| `f1` | Iteración en que ≥ `LOCALIZATION_THRESHOLD` del enjambre alcanza la fuente | Minimizar |
-| `f2` | Área media ocupada por el enjambre durante la simulación (m²) | Minimizar |
-| `f3` | Máximo de robots fuera de la zona de influencia en una iteración | Minimizar |
-| `f4` | Número de robots | — |
+|---|---|---|
+| `completion_time` | Primera iteración en que se cumple el criterio de éxito de la tarea, o `max_iter` si no se completó | Minimizar |
+| `success_fraction` | Fracción de "unidades de tarea" completadas al finalizar (robots localizados / objetos entregados / presas capturadas) | Maximizar |
+| `cohesion_mean` | Distancia media al centroide del enjambre durante toda la corrida (m) | Minimizar |
+| `swarm_area_mean` | Área elíptica media ocupada por el enjambre: π·σx·σy (m²) | Minimizar |
+| `mean_speed` | Velocidad lineal media de todos los robots durante la corrida (m/s) | Minimizar |
 
-### Foraging (f1–f6)
+### Aggregation
 
 | Métrica | Descripción | Objetivo |
-|---------|-------------|---------|
-| `f1` | Iteraciones totales hasta completar la tarea | Minimizar |
-| `f2` | Energía normalizada (fracción de iteraciones-robot en transporte) | Minimizar |
-| `f3` | Número de robots | — |
-| `f4` | Ineficiencia de tarea (1 − fracción de iters con robot activo) | Minimizar |
-| `f5` | Balance de carga entre robots (desviación estándar de objetos por robot) | Minimizar |
-| `f6` | Objetos no entregados al finalizar | Minimizar |
+|---|---|---|
+| `max_simultaneous_outliers` | Máximo de robots fuera de la zona de influencia en una sola iteración | Minimizar |
+| `cohesion_final` | Cohesión del enjambre en la última iteración (instantánea, m) | Minimizar |
+
+### Foraging
+
+| Métrica | Descripción | Objetivo |
+|---|---|---|
+| `mean_transport_fraction` | Fracción de iteraciones-robot gastadas en transporte activo | Minimizar |
+| `idle_fraction` | Fracción de iteraciones sin ningún robot transportando (1 − actividad) | Minimizar |
+| `load_balance_std` | Desviación estándar de objetos recolectados por robot | Minimizar |
+| `mean_search_time` | Iteraciones medias buscando un objeto antes de encontrarlo | Minimizar |
+| `mean_delivery_time` | Iteraciones medias transportando un objeto hasta el nest | Minimizar |
+| `objects_undelivered` | Objetos no entregados al finalizar | Minimizar |
+
+### Farming
+
+Mismas métricas que Foraging, más:
+
+| Métrica | Descripción | Objetivo |
+|---|---|---|
+| `plot_balance_std` | Desviación estándar de objetos entregados por parcela — detecta parcelas desatendidas | Minimizar |
+
+### Prey-Predator
+
+| Métrica | Descripción | Objetivo |
+|---|---|---|
+| `n_captured` | Número absoluto de presas capturadas | Maximizar |
+| `capture_time_std` | Desviación estándar de los tiempos de captura individuales — bajo: capturas en paralelo; alto: capturas secuenciales | Minimizar |
+| `predator_engagement_fraction` | Fracción de iteraciones-predador en estado de persecución activa (estado I) | Maximizar |
+| `dispersion` | √(σx² + σy²) de posiciones de predadores — dispersión espacial isotrópica del enjambre | — |
 
 ---
 

@@ -109,7 +109,6 @@ def run(
     r_orientation = config.ROBOT_BODY_RADIUS + o_r
     r_attraction  = config.ROBOT_BODY_RADIUS + a_r
     r_influence   = i_r
-    r_s           = config.INFLUENCE_STIMULUS_RADIUS
 
     # ── Constantes dinámicas precalculadas ────────────────────────────────────
     dyn = DynamicsConstants()
@@ -184,7 +183,6 @@ def run(
                 C[i, :2], C[i, 3],
                 influence_position, r_influence,
                 fov, neighbors["n_rep"], len(walls),
-                stimulus_radius=r_s,
             )
 
             # Construcción de vectores RAOI activos
@@ -258,7 +256,6 @@ def run(
                 active,
                 desired_thetas[i], theta_before,
                 inf_dist, r_influence, noise, voltages,
-                stimulus_radius=r_s,
             )
 
         # Integración dinámica y corrección de rebote
@@ -283,8 +280,7 @@ def run(
             progress_callback(t, iterations)
 
     # ── Métricas y snapshots ──────────────────────────────────────────────────
-    metrics_result = mtr.compute_all(report, influence_position, r_influence,
-                                     stimulus_radius=r_s)
+    metrics_result = mtr.compute_all(report, influence_position, r_influence)
 
     snap_indices = [0, index_mid, iterations - 1]
     data = np.zeros((3, 5))
@@ -298,7 +294,6 @@ def run(
             "area_limits":        area_limits,
             "influence_position": influence_position,
             "influence_radius":   r_influence,
-            "stimulus_radius":    r_s,
         }
         print("Simulation complete. Starting animation...")
         viz.animate_report(
@@ -337,7 +332,7 @@ def _print_results_aggregation(
     """
     W = 50
     sep = "━" * W
-    tag = "✓" if metrics["f1"] < iterations else "✗ (no convergió)"
+    tag = "✓" if metrics["completion_time"] < iterations else "✗ (no convergió)"
     print(f"\n{sep}")
     print(f"  RAOI — Aggregation Task · Results")
     print(sep)
@@ -345,12 +340,13 @@ def _print_results_aggregation(
     print(f"  r_repulsion   : {r_r:.3f} m    r_orientation: {o_r:.3f} m")
     print(f"  r_attraction  : {a_r:.3f} m    r_influence  : {i_r:.3f} m")
     print(sep)
-    print(f"  f1  Localization iter  : {metrics['f1']:>6}  {tag}")
-    print(f"  f2  Mean swarm area    : {metrics['f2']:>9.3f} m²")
-    print(f"  f3  Max robots out     : {metrics['f3']:>6.0f}")
-    print(f"  f4  N robots           : {metrics['f4']:>6}")
-    print(f"  Cohesion  (mean)       : {metrics['cohesion']:>9.3f} m")
-    print(f"  Cohesion  (final)      : {metrics['cohesion_final']:>9.3f} m")
+    print(f"  completion_time          : {metrics['completion_time']:>6}  {tag}")
+    print(f"  success_fraction         : {metrics['success_fraction']:>9.3f}")
+    print(f"  swarm_area_mean          : {metrics['swarm_area_mean']:>9.3f} m²")
+    print(f"  max_simultaneous_outliers: {metrics['max_simultaneous_outliers']:>6.0f}")
+    print(f"  cohesion_mean            : {metrics['cohesion_mean']:>9.3f} m")
+    print(f"  cohesion_final           : {metrics['cohesion_final']:>9.3f} m")
+    print(f"  mean_speed               : {metrics['mean_speed']:>9.3f} m/s")
     print(sep)
     ms_iter = elapsed / iterations * 1000
     print(f"  Runtime : {elapsed:.2f} s   ({ms_iter:.1f} ms/iter)")
@@ -546,7 +542,7 @@ def statistical_run(
         ncols      = 72,
         colour     = "cyan",
     )
-    rep_bar.set_postfix(f1="—")
+    rep_bar.set_postfix(ct="—")
 
     t0 = time.time()
 
@@ -573,9 +569,9 @@ def statistical_run(
         iter_bar.close()
 
         data_report[r]    = data
-        metrics_report[r] = [metrics["f1"], metrics["f2"],
-                              metrics["f3"], metrics["f4"]]
-        rep_bar.set_postfix(f1=metrics["f1"])
+        metrics_report[r] = [metrics["completion_time"], metrics["swarm_area_mean"],
+                              metrics["max_simultaneous_outliers"], metrics["success_fraction"]]
+        rep_bar.set_postfix(ct=metrics["completion_time"])
         rep_bar.update(1)
 
     rep_bar.close()

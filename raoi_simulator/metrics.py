@@ -2,13 +2,23 @@
 """
 Métricas de desempeño del enjambre RAOI.
 
-Implementa las funciones objetivo usadas para evaluar el desempeño
-del enjambre en las tareas de agregación y foraging, más métricas
-auxiliares de cohesión y área ocupada.
+Implementa las funciones objetivo para evaluar el desempeño del enjambre
+en las cuatro tareas del simulador: aggregation, foraging, farming y
+prey-predator.
+
+Convención de nombres:
+  Todas las métricas usan nombres descriptivos (sin codigos f1-f6).
+  Las 4 tareas comparten un núcleo común de 5 métricas con la misma
+  definición exacta:
+    completion_time  — iteración de finalización de la tarea
+    success_fraction — fracción de unidades de tarea completadas
+    cohesion_mean    — distancia media al centroide durante la corrida
+    swarm_area_mean  — área elíptica media del enjambre durante la corrida
+    mean_speed       — velocidad lineal media de todos los robots
 
 Las funciones son stateless: reciben el reporte completo de la simulación
-y devuelven escalares o diccionarios. Esto permite su uso desde cualquier
-script de análisis sin dependencia del estado interno del simulador.
+y devuelven diccionarios. Esto permite su uso desde cualquier script de
+análisis sin dependencia del estado interno del simulador.
 
 Referencias:
   Ordaz-Rivas et al. (2018). Collective Tasks for a Flock of Robots
@@ -31,6 +41,10 @@ import numpy as np
 
 from . import config
 
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Funciones auxiliares compartidas
+# ══════════════════════════════════════════════════════════════════════════════
 
 def cohesion(positions: np.ndarray) -> float:
     """
@@ -79,7 +93,7 @@ def localization_time(
     stimulus_radius: float = 0.0,
 ) -> int:
     """
-    f1: Iteración en que la fracción 'threshold' del enjambre alcanzó la fuente.
+    Iteración en que la fracción 'threshold' del enjambre alcanzó la fuente.
 
     El umbral de llegada usa el rango efectivo de detección ri + rs:
     un robot se considera "en la fuente" cuando está dentro de
@@ -97,7 +111,7 @@ def localization_time(
         Iteración de localización, o iterations si el umbral no se alcanzó.
     """
     iterations, n_robots, _ = report.shape
-    inf_pos        = np.array(influence_position)
+    inf_pos         = np.array(influence_position)
     effective_range = influence_radius + stimulus_radius
 
     for t in range(iterations):
@@ -106,112 +120,6 @@ def localization_time(
             return t
 
     return iterations
-
-
-def mean_area(report: np.ndarray) -> float:
-    """
-    f2: Área media ocupada por el enjambre a lo largo de la simulación.
-
-    Promedio de swarm_area() sobre todas las iteraciones. Un f2 bajo
-    indica que el enjambre permaneció compacto durante la búsqueda.
-
-    Args:
-        report: Estado completo, shape (iterations, N, 8).
-
-    Returns:
-        Área media (m²).
-    """
-    areas = np.array([swarm_area(report[t, :, :2]) for t in range(report.shape[0])])
-    return float(np.mean(areas))
-
-
-def max_failure(
-    report: np.ndarray,
-    influence_position: list,
-    influence_radius: float,
-) -> float:
-    """
-    f3: Máximo número de robots fuera de la zona de influencia en una iteración.
-
-    Un f3 alto indica que hubo iteraciones con muchos robots sin localizar.
-
-    Args:
-        report:             Estado completo, shape (iterations, N, 8).
-        influence_position: Posición [x, y] de la fuente.
-        influence_radius:   Radio de la zona de influencia (m).
-
-    Returns:
-        Máximo de robots fuera de la zona en cualquier iteración.
-    """
-    inf_pos = np.array(influence_position)
-    max_out = 0
-
-    for t in range(report.shape[0]):
-        distances = np.linalg.norm(report[t, :, :2] - inf_pos, axis=1)
-        max_out   = max(max_out, int(np.sum(distances >= influence_radius)))
-
-    return float(max_out)
-
-
-def compute_all(
-    report: np.ndarray,
-    influence_position: list,
-    influence_radius: float,
-    stimulus_radius: float = 0.0,
-) -> dict:
-    """
-    Calcula todas las métricas de desempeño en una sola pasada.
-
-    Más eficiente que llamar cada función por separado porque reutiliza
-    el cómputo de distancias a la fuente en cada iteración.
-
-    Args:
-        report:             Estado completo, shape (iterations, N, 8).
-        influence_position: Posición [x, y] de la fuente.
-        influence_radius:   Radio sensorial del robot r_I (m).
-        stimulus_radius:    Radio físico del estímulo r_s (m). Default 0.
-
-    Returns:
-        Dict con las siguientes claves:
-          'f1'             : iteración de localización (int).
-          'f2'             : área media durante la simulación (float, m²).
-          'f3'             : máximo robots fuera de zona (float).
-          'f4'             : número de robots (int).
-          'cohesion'       : cohesión media durante la simulación (float, m).
-          'cohesion_final' : cohesión en la última iteración (float, m).
-    """
-    iterations, n_robots, _ = report.shape
-    inf_pos         = np.array(influence_position)
-    threshold       = config.LOCALIZATION_THRESHOLD
-    effective_range = influence_radius + stimulus_radius
-
-    f1       = iterations
-    f1_found = False
-    areas    = np.zeros(iterations)
-    cohs     = np.zeros(iterations)
-    max_out  = 0.0
-
-    for t in range(iterations):
-        positions = report[t, :, :2]
-        distances = np.linalg.norm(positions - inf_pos, axis=1)
-
-        if not f1_found:
-            if np.sum(distances < effective_range) / n_robots >= threshold:
-                f1       = t
-                f1_found = True
-
-        max_out  = max(max_out, int(np.sum(distances >= effective_range)))
-        areas[t] = swarm_area(positions)
-        cohs[t]  = cohesion(positions)
-
-    return {
-        "f1":             f1,
-        "f2":             float(np.mean(areas)),
-        "f3":             max_out,
-        "f4":             n_robots,
-        "cohesion":       float(np.mean(cohs)),
-        "cohesion_final": float(cohs[-1]),
-    }
 
 
 def snapshot_stats(positions: np.ndarray) -> dict:
@@ -229,27 +137,99 @@ def snapshot_stats(positions: np.ndarray) -> dict:
     """
     mean_x = float(np.mean(positions[:, 0]))
     mean_y = float(np.mean(positions[:, 1]))
-    std_x  = math.sqrt(float(np.mean((positions[:, 0] - mean_x)**2)))
-    std_y  = math.sqrt(float(np.mean((positions[:, 1] - mean_y)**2)))
+    std_x  = float(np.std(positions[:, 0]))
+    std_y  = float(np.std(positions[:, 1]))
+    area   = swarm_area(positions)
     return {
         "mean_x": mean_x,
         "mean_y": mean_y,
         "std_x":  std_x,
         "std_y":  std_y,
-        "area":   math.pi * std_x * std_y,
+        "area":   area,
     }
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# Métricas exclusivas de la tarea de FORAGING
-# (no modificar ni reutilizar para aggregation)
+# Métricas de la tarea de AGGREGATION
 # ══════════════════════════════════════════════════════════════════════════════
-# Referencia:
-#   Ordaz-Rivas et al. (2021). Autonomous foraging with a pack of robots
-#   based on repulsion, attraction and influence. Autonomous Robots.
-#   Ordaz-Rivas & Torres-Treviño (2024). Improving performance in swarm
-#   robots using multi-objective optimization. Mathematics and Computers
-#   in Simulation, 223, 433–457.
+
+def compute_all(
+    report: np.ndarray,
+    influence_position: list,
+    influence_radius: float,
+    stimulus_radius: float = 0.0,
+) -> dict:
+    """
+    Calcula todas las métricas de desempeño de la tarea de aggregation.
+
+    Métricas del núcleo común:
+      completion_time         — primera iteración en que ≥ LOCALIZATION_THRESHOLD
+                                del enjambre alcanza la fuente de influencia.
+      success_fraction        — fracción del enjambre dentro de la fuente en la
+                                última iteración.
+      cohesion_mean           — distancia media al centroide durante la corrida.
+      swarm_area_mean         — área elíptica media del enjambre (m²).
+      mean_speed              — velocidad lineal media de todos los robots (m/s).
+
+    Métricas específicas de aggregation:
+      max_simultaneous_outliers — máximo de robots fuera de la zona de influencia
+                                  en una sola iteración. Un valor alto indica que
+                                  el enjambre nunca convergió de forma estable.
+      cohesion_final          — cohesión en la última iteración (instantánea).
+
+    Args:
+        report:             Estado completo, shape (iterations, N, 8).
+        influence_position: Posición [x, y] de la fuente.
+        influence_radius:   Radio sensorial del robot r_I (m).
+        stimulus_radius:    Radio físico del estímulo r_s (m). Default 0.
+
+    Returns:
+        Dict con las métricas descritas arriba.
+    """
+    iterations, n_robots, _ = report.shape
+    inf_pos         = np.array(influence_position)
+    threshold       = config.LOCALIZATION_THRESHOLD
+    effective_range = influence_radius + stimulus_radius
+
+    completion_time = iterations
+    ct_found        = False
+    areas           = np.zeros(iterations)
+    cohs            = np.zeros(iterations)
+    max_out         = 0
+
+    for t in range(iterations):
+        positions = report[t, :, :2]
+        distances = np.linalg.norm(positions - inf_pos, axis=1)
+
+        if not ct_found:
+            if np.sum(distances < effective_range) / n_robots >= threshold:
+                completion_time = t
+                ct_found        = True
+
+        max_out  = max(max_out, int(np.sum(distances >= effective_range)))
+        areas[t] = swarm_area(positions)
+        cohs[t]  = cohesion(positions)
+
+    # success_fraction: fracción dentro de la fuente en la última iteración
+    last_distances   = np.linalg.norm(report[-1, :, :2] - inf_pos, axis=1)
+    success_fraction = float(np.sum(last_distances < effective_range) / n_robots)
+
+    mean_speed = float(np.mean(report[:, :, 5]))
+
+    return {
+        "completion_time":           completion_time,
+        "success_fraction":          success_fraction,
+        "cohesion_mean":             float(np.mean(cohs)),
+        "cohesion_final":            float(cohs[-1]),
+        "swarm_area_mean":           float(np.mean(areas)),
+        "mean_speed":                mean_speed,
+        "max_simultaneous_outliers": float(max_out),
+    }
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Métricas de la tarea de FORAGING
+# ══════════════════════════════════════════════════════════════════════════════
 
 def foraging_metrics(
     report:            np.ndarray,
@@ -258,107 +238,109 @@ def foraging_metrics(
     n_objects:         int,
     individuals:       int,
     iterations:        int,
-    nest_pos:          list,
-    nest_radius:       float,
+    last_delivery_t:   int,
     delivered:         np.ndarray,
 ) -> dict:
     """
-    Calcula las seis funciones objetivo de la tarea de foraging.
+    Calcula las métricas de desempeño de la tarea de foraging.
 
-    Las métricas f1–f6 corresponden a las funciones objetivo del paper 2021
-    (Ordaz-Rivas et al.) y a los criterios de optimización del paper 2024.
+    Métricas del núcleo común:
+      completion_time       — primera iteración en que todos los objetos fueron
+                              entregados, o `iterations` si no se completó.
+      success_fraction      — fracción de objetos entregados al finalizar.
+      cohesion_mean         — distancia media al centroide durante la corrida.
+      swarm_area_mean       — área elíptica media del enjambre (m²).
+      mean_speed            — velocidad lineal media de todos los robots (m/s).
 
-    Definiciones:
-      f1 — Tiempo de ejecución: iteraciones totales hasta completar la tarea
-           (o MAX_ITER si no se completó). Minimizar.
-      f2 — Energía usada: suma de iteraciones en transporte sobre todos los
-           robots normalizada por (iterations * individuals). Minimizar.
-      f3 — Tamaño del enjambre: número de robots. Minimizar (si es variable).
-      f4 — Eficiencia de tarea: fracción de tiempo en la que al menos un robot
-           estuvo en transporte activo. Maximizar → se devuelve 1-f4 para
-           formulación de minimización.
-      f5 — Balance de carga: desviación estándar de objetos recolectados por
-           robot. 0 = carga perfectamente balanceada. Minimizar.
-      f6 — Objetos no entregados al nest al finalizar la simulación. Minimizar.
+    Métricas específicas de foraging:
+      mean_transport_fraction — fracción de iteraciones-robot gastadas en
+                                transporte activo (carrying → nest). Proxy de
+                                carga de trabajo. Minimizar.
+      idle_fraction         — fracción de iteraciones sin ningún robot
+                              transportando activamente (1 - actividad). Si es
+                              alto, el enjambre pasa mucho tiempo buscando o
+                              reagrupándose sin transportar. Minimizar.
+      load_balance_std      — desviación estándar de objetos recolectados por
+                              robot. 0 = carga perfectamente balanceada.
+                              Minimizar.
+      objects_undelivered   — objetos no entregados al finalizar. Minimizar.
+      mean_search_time      — iteraciones medias buscando un objeto antes de
+                              encontrarlo. Si es alto, el cuello de botella
+                              está en la exploración, no en el transporte.
+      mean_delivery_time    — iteraciones medias transportando un objeto desde
+                              la recogida hasta el nest. Complementa a
+                              mean_search_time para diagnosticar el cuello de
+                              botella exacto de la tarea.
 
     Args:
         report:            Estado del enjambre, shape (T, N, 8).
         objects_report:    Posiciones de objetos, shape (T, O, 2).
-        collected_objects: Array (N, 4): [delivery_time, search_time,
+        collected_objects: Array (N, 4): [delivery_iters, search_iters,
                            n_collected, total_iters].
-        n_objects:         Número total de objetos en la simulación.
+        n_objects:         Número total de objetos.
         individuals:       Número de robots.
-        iterations:        Número real de iteraciones ejecutadas.
-        nest_pos:          Posición [x, y] del nest (m).
-        nest_radius:       Radio del nest (m).
+        iterations:        Iteraciones reales ejecutadas.
+        last_delivery_t:   Iteración de la última entrega (o iterations si
+                           no se completó la tarea).
         delivered:         Array booleano (O,): True si el objeto fue entregado.
 
     Returns:
-        Dict con claves 'f1' a 'f6' y métricas auxiliares:
-          'f1'          : iteraciones totales (int).
-          'f2'          : energía normalizada (float, [0, 1]).
-          'f3'          : número de robots (int).
-          'f4'          : 1 - eficiencia (float, [0, 1]).
-          'f5'          : std de objetos recolectados por robot (float).
-          'f6'          : objetos no entregados (int).
-          'delivered'   : número de objetos entregados (int).
-          'cohesion'    : cohesión media del enjambre durante la simulación (float, m).
+        Dict con las métricas descritas arriba.
     """
-    n_delivered = int(np.sum(delivered))
+    n_delivered     = int(np.sum(delivered))
     n_not_delivered = n_objects - n_delivered
 
-    # f1: tiempo de ejecución (iteraciones reales)
-    f1 = iterations
+    # ── Núcleo común ──────────────────────────────────────────────────────────
+    completion_time  = last_delivery_t if n_delivered == n_objects else iterations
+    success_fraction = n_delivered / max(n_objects, 1)
 
-    # f2: fracción de iteraciones-robot gastadas en transporte
-    total_transport = float(np.sum(collected_objects[:, 0]))
-    f2 = total_transport / max(iterations * individuals, 1)
+    cohs  = np.array([cohesion(report[t, :, :2]) for t in range(iterations)])
+    areas = np.array([swarm_area(report[t, :, :2]) for t in range(iterations)])
+    mean_speed = float(np.mean(report[:, :, 5]))
 
-    # f3: tamaño del enjambre
-    f3 = individuals
+    # ── Específicas de foraging ───────────────────────────────────────────────
+    total_transport    = float(np.sum(collected_objects[:, 0]))
+    mean_transport_fraction = total_transport / max(iterations * individuals, 1)
 
-    # f4: 1 - fracción de iteraciones con al menos un robot en transporte
-    #     (reformulado para minimización)
-    active_iters = 0
-    for t in range(report.shape[0]):
-        states = report[t, :, 7]
-        # Estado 4 = influencia activa → robot navegando al nest con objeto
-        if np.any(states == 4):
-            active_iters += 1
-    f4 = 1.0 - (active_iters / max(iterations, 1))
+    active_iters = int(np.sum(np.any(report[:, :, 7] == 4, axis=1)))
+    idle_fraction = 1.0 - (active_iters / max(iterations, 1))
 
-    # f5: balance de carga entre robots
-    n_collected_per_robot = collected_objects[:, 2]
-    f5 = float(np.std(n_collected_per_robot))
+    load_balance_std = float(np.std(collected_objects[:, 2]))
 
-    # f6: objetos no entregados
-    f6 = float(n_not_delivered)
-
-    # Cohesión media (métrica auxiliar, misma definición que en aggregation)
-    cohs = np.array([cohesion(report[t, :, :2]) for t in range(report.shape[0])])
+    # search_time y delivery_time: medias sobre robots que recolectaron algo
+    robots_active = collected_objects[:, 2] > 0
+    if np.any(robots_active):
+        mean_search_time   = float(np.mean(
+            collected_objects[robots_active, 1] /
+            collected_objects[robots_active, 2]
+        ))
+        mean_delivery_time = float(np.mean(
+            collected_objects[robots_active, 0] /
+            collected_objects[robots_active, 2]
+        ))
+    else:
+        mean_search_time   = float(iterations)
+        mean_delivery_time = float(iterations)
 
     return {
-        "f1":        f1,
-        "f2":        f2,
-        "f3":        f3,
-        "f4":        f4,
-        "f5":        f5,
-        "f6":        f6,
-        "delivered": n_delivered,
-        "cohesion":  float(np.mean(cohs)),
+        "completion_time":        completion_time,
+        "success_fraction":       float(success_fraction),
+        "cohesion_mean":          float(np.mean(cohs)),
+        "swarm_area_mean":        float(np.mean(areas)),
+        "mean_speed":             mean_speed,
+        "mean_transport_fraction": mean_transport_fraction,
+        "idle_fraction":          idle_fraction,
+        "load_balance_std":       load_balance_std,
+        "objects_undelivered":    float(n_not_delivered),
+        "mean_search_time":       mean_search_time,
+        "mean_delivery_time":     mean_delivery_time,
+        "delivered":              n_delivered,
     }
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# Métricas exclusivas de la tarea de FARMING
-# (no modificar ni reutilizar para aggregation ni foraging)
+# Métricas de la tarea de FARMING
 # ══════════════════════════════════════════════════════════════════════════════
-# Referencia:
-#   Ordaz-Rivas et al. (2021). Autonomous foraging with a pack of robots
-#   based on repulsion, attraction and influence. Autonomous Robots.
-#   Ordaz-Rivas & Torres-Treviño (2024). Improving performance in swarm
-#   robots using multi-objective optimization. Mathematics and Computers
-#   in Simulation, 223, 433–457.
 
 def farming_metrics(
     report:            np.ndarray,
@@ -367,144 +349,172 @@ def farming_metrics(
     n_objects:         int,
     individuals:       int,
     iterations:        int,
-    nest_pos:          list,
-    nest_radius:       float,
+    last_delivery_t:   int,
     delivered:         np.ndarray,
+    n_plots:           int,
 ) -> dict:
     """
-    Calcula las seis funciones objetivo de la tarea de farming.
+    Calcula las métricas de desempeño de la tarea de farming.
 
-    Misma semántica que foraging_metrics(). Las parcelas no alteran
-    la definición de las métricas — solo el escenario es distinto.
+    Mismas métricas del núcleo común y específicas que foraging_metrics(),
+    más una métrica exclusiva de farming:
 
-    Definiciones:
-      f1 — Tiempo de ejecución: iteraciones totales. Minimizar.
-      f2 — Energía usada: fracción de iteraciones-robot en transporte. Minimizar.
-      f3 — Tamaño del enjambre: número de robots. Minimizar.
-      f4 — 1 - eficiencia de tarea (fracción iters con transporte activo). Minimizar.
-      f5 — Balance de carga: std de objetos recolectados por robot. Minimizar.
-      f6 — Objetos no entregados al nest al finalizar. Minimizar.
+      plot_balance_std — desviación estándar del número de objetos
+                         recolectados por parcela. Revela si alguna
+                         parcela quedó desatendida, algo que load_balance_std
+                         (por robot) no puede mostrar porque un robot puede
+                         cambiar de parcela durante la corrida. 0 = todas las
+                         parcelas recibieron la misma atención. Minimizar.
 
     Args:
         report:            Estado del enjambre, shape (T, N, 8).
         objects_report:    Posiciones de objetos, shape (T, O, 2).
-        collected_objects: Array (N, 4): [delivery_time, search_time,
+        collected_objects: Array (N, 4): [delivery_iters, search_iters,
                            n_collected, total_iters].
         n_objects:         Número total de objetos.
         individuals:       Número de robots.
         iterations:        Iteraciones reales ejecutadas.
-        nest_pos:          Posición [x, y] del nest (m).
-        nest_radius:       Radio del nest (m).
-        delivered:         Array booleano (O,): True si fue entregado.
+        last_delivery_t:   Iteración de la última entrega (o iterations si
+                           no se completó la tarea).
+        delivered:         Array booleano (O,): True si el objeto fue entregado.
+        n_plots:           Número de parcelas en el escenario. Los objetos se
+                           distribuyeron uniformemente entre parcelas al inicio
+                           (floor(n_objects/n_plots) por parcela), por lo que
+                           la asignación original se puede reconstruir aquí.
 
     Returns:
-        Dict con claves 'f1' a 'f6' y métricas auxiliares:
-          'f1'          : iteraciones totales (int).
-          'f2'          : energía normalizada (float, [0, 1]).
-          'f3'          : número de robots (int).
-          'f4'          : 1 - eficiencia (float, [0, 1]).
-          'f5'          : std de objetos recolectados por robot (float).
-          'f6'          : objetos no entregados (int).
-          'delivered'   : número de objetos entregados (int).
-          'cohesion'    : cohesión media del enjambre (float, m).
+        Dict con las mismas claves que foraging_metrics() más 'plot_balance_std'.
     """
-    n_delivered     = int(np.sum(delivered))
-    n_not_delivered = n_objects - n_delivered
+    # Reutilizar toda la lógica de foraging
+    base = foraging_metrics(
+        report            = report,
+        objects_report    = objects_report,
+        collected_objects = collected_objects,
+        n_objects         = n_objects,
+        individuals       = individuals,
+        iterations        = iterations,
+        last_delivery_t   = last_delivery_t,
+        delivered         = delivered,
+    )
 
-    # f1: tiempo de ejecución
-    f1 = iterations
+    # plot_balance_std: reconstruir cuántos objetos corresponden a cada parcela
+    # Los objetos se distribuyeron con floor(n_objects/n_plots) por parcela
+    # (+ 1 en las primeras extra = n_objects % n_plots), igual que _place_objects.
+    objs_per_plot = np.zeros(n_plots, dtype=int)
+    base_per_plot = n_objects // max(n_plots, 1)
+    extra         = n_objects  % max(n_plots, 1)
+    for p in range(n_plots):
+        objs_per_plot[p] = base_per_plot + (1 if p < extra else 0)
 
-    # f2: fracción de iteraciones-robot en transporte
-    total_transport = float(np.sum(collected_objects[:, 0]))
-    f2 = total_transport / max(iterations * individuals, 1)
+    # Objetos entregados por parcela: los primeros objs_per_plot[0] objetos
+    # son de la parcela 0, los siguientes objs_per_plot[1] de la parcela 1, etc.
+    delivered_per_plot = np.zeros(n_plots)
+    obj_idx = 0
+    for p in range(n_plots):
+        for _ in range(objs_per_plot[p]):
+            if obj_idx < len(delivered):
+                delivered_per_plot[p] += int(delivered[obj_idx])
+            obj_idx += 1
 
-    # f3: tamaño del enjambre
-    f3 = individuals
+    plot_balance_std = float(np.std(delivered_per_plot))
 
-    # f4: 1 - fracción de iters con al menos un robot transportando
-    active_iters = 0
-    for t in range(report.shape[0]):
-        if np.any(report[t, :, 7] == 4):
-            active_iters += 1
-    f4 = 1.0 - (active_iters / max(iterations, 1))
-
-    # f5: balance de carga
-    f5 = float(np.std(collected_objects[:, 2]))
-
-    # f6: objetos no entregados
-    f6 = float(n_not_delivered)
-
-    # Cohesión media
-    cohs = np.array([cohesion(report[t, :, :2]) for t in range(report.shape[0])])
-
-    return {
-        "f1":        f1,
-        "f2":        f2,
-        "f3":        f3,
-        "f4":        f4,
-        "f5":        f5,
-        "f6":        f6,
-        "delivered": n_delivered,
-        "cohesion":  float(np.mean(cohs)),
-    }
+    base["plot_balance_std"] = plot_balance_std
+    return base
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# Métricas exclusivas de la tarea de PREY-PREDATOR (paper 2021b)
+# Métricas de la tarea de PREY-PREDATOR
 # ══════════════════════════════════════════════════════════════════════════════
 
 def prey_predator_metrics(
-    report: np.ndarray,
+    report:       np.ndarray,
     alive_report: np.ndarray,
-    n_predators: int,
-    n_preys: int,
+    n_predators:  int,
+    n_preys:      int,
     capture_time: np.ndarray,
-    iterations: int,
+    iterations:   int,
 ) -> dict:
     """
-    Calcula métricas de desempeño para la tarea de prey-predator.
+    Calcula las métricas de desempeño de la tarea de prey-predator.
 
-    Se reutilizan las métricas ya existentes del simulador (cohesión y área
-    cubierta, aplicadas solo a los predadores) en lugar de implementar las
-    métricas exactas del paper 2021b (centro de masa, dispersión, elipse).
-    Esas métricas adicionales pueden integrarse en una iteración futura.
+    Métricas del núcleo común:
+      completion_time  — iteración en que la última presa fue capturada,
+                         o `iterations` si no se capturaron todas.
+      success_fraction — fracción de presas capturadas al finalizar.
+      cohesion_mean    — distancia media al centroide de los predadores.
+      swarm_area_mean  — área elíptica media del enjambre de predadores (m²).
+      mean_speed       — velocidad lineal media de todos los robots (m/s).
+
+    Métricas específicas de prey-predator:
+      n_captured       — número absoluto de presas capturadas (int).
+      capture_time_std — desviación estándar de los tiempos de captura
+                         individuales de cada presa. Con una presa vale 0.
+                         Con varias, un valor bajo indica capturas casi
+                         simultáneas (enjambre disperso y paralelo); un valor
+                         alto indica capturas escalonadas (enjambre secuencial).
+                         Cuantifica empíricamente el tradeoff de repulsión /
+                         dispersión documentado en el paper 2021b.
+      predator_engagement_fraction — fracción de iteraciones-predador en estado
+                         de persecución activa (estado I = influencia). Un valor
+                         alto indica que el enjambre pasó la mayor parte del
+                         tiempo cazando, no explorando ni dispersándose.
+      dispersion       — raíz cuadrada de la varianza total de posición de los
+                         predadores (√(σx² + σy²)). Complementa cohesion_mean
+                         (que usa distancia al centroide) con una medida de
+                         dispersión espacial isotrópica, equivalente a las
+                         δx, δy del paper 2021b combinadas en un solo escalar.
 
     Args:
-        report:       Estado completo de todos los robots, shape (T, N, 8).
-                      Predadores en [0, n_predators), presas en [n_predators, N).
-        alive_report: Estado vivo/capturada de cada presa por iteración,
-                      shape (T, n_preys), booleano.
+        report:       Estado completo, shape (T, N, 8). Predadores en
+                      [0, n_predators), presas en [n_predators, N).
+        alive_report: Estado vivo/capturada de cada presa, shape (T, n_preys).
         n_predators:  Número de robots predadores.
         n_preys:      Número de robots presa.
         capture_time: Iteración de captura de cada presa, shape (n_preys,).
-                      Vale `iterations` (o max_iter) si nunca fue capturada.
+                      Vale `iterations` si nunca fue capturada.
         iterations:   Número real de iteraciones ejecutadas.
 
     Returns:
-        Dict con:
-          'capture_time' : iteración en que la última presa fue capturada,
-                           o `iterations` si no todas fueron capturadas (int).
-          'cohesion'     : cohesión media de los predadores (float, m).
-          'swarm_area'   : área media cubierta por los predadores (float, m²).
-          'n_captured'   : número de presas capturadas al finalizar (int).
+        Dict con las métricas descritas arriba.
     """
-    pred_positions = report[:, :n_predators, :2]
+    pred_pos = report[:, :n_predators, :2]
 
-    cohs  = np.array([cohesion(pred_positions[t]) for t in range(iterations)])
-    areas = np.array([swarm_area(pred_positions[t]) for t in range(iterations)])
+    cohs  = np.array([cohesion(pred_pos[t]) for t in range(iterations)])
+    areas = np.array([swarm_area(pred_pos[t]) for t in range(iterations)])
+    mean_speed = float(np.mean(report[:, :, 5]))
 
     n_captured = int(np.sum(~alive_report[-1])) if n_preys > 0 else 0
 
-    # Si todas las presas fueron capturadas, el tiempo de captura es el de
-    # la última en caer; si alguna sobrevivió, se usa `iterations` (peor caso).
+    # completion_time: iteración de la última captura si se completó
     if n_captured == n_preys:
-        capture_t = int(np.max(capture_time))
+        completion_time = int(np.max(capture_time))
     else:
-        capture_t = int(iterations)
+        completion_time = int(iterations)
+
+    success_fraction = n_captured / max(n_preys, 1)
+
+    # capture_time_std: solo sobre presas efectivamente capturadas
+    captured_times = capture_time[capture_time < iterations]
+    capture_time_std = float(np.std(captured_times)) if len(captured_times) > 1 else 0.0
+
+    # predator_engagement_fraction: estado I = 4 en predadores
+    pred_states = report[:, :n_predators, 7]
+    total_pred_iters = iterations * n_predators
+    engagement = float(np.sum(pred_states == 4)) / max(total_pred_iters, 1)
+
+    # dispersion: sqrt(var_x + var_y) sobre todas las iteraciones y predadores
+    all_pred_x = pred_pos[:, :, 0].flatten()
+    all_pred_y = pred_pos[:, :, 1].flatten()
+    dispersion = float(math.sqrt(float(np.var(all_pred_x)) + float(np.var(all_pred_y))))
 
     return {
-        "capture_time": capture_t,
-        "cohesion":     float(np.mean(cohs)),
-        "swarm_area":   float(np.mean(areas)),
-        "n_captured":   n_captured,
+        "completion_time":               completion_time,
+        "success_fraction":              float(success_fraction),
+        "cohesion_mean":                 float(np.mean(cohs)),
+        "swarm_area_mean":               float(np.mean(areas)),
+        "mean_speed":                    mean_speed,
+        "n_captured":                    n_captured,
+        "capture_time_std":              capture_time_std,
+        "predator_engagement_fraction":  engagement,
+        "dispersion":                    dispersion,
     }

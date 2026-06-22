@@ -691,14 +691,19 @@ def _print_results_prey_predator(
     print(f"  Predators     : {n_predators}")
     print(f"  Preys         : {n_preys}")
     print(f"  Captured      : {metrics['n_captured']}/{n_preys}")
-    print(f"  Capture time  : {metrics['capture_time']} iter "
+    print(f"  completion_time              : {metrics['completion_time']} iter "
           f"(of {max_iter} max)")
+    print(f"  success_fraction             : {metrics['success_fraction']:.3f}")
     print(f"  Real iters    : {real_iters}")
     print(f"  r_repulsion   : {r_r:.3f} m    r_orientation: {o_r:.3f} m")
     print(f"  r_attraction  : {a_r:.3f} m    r_influence  : {i_r:.3f} m")
     print(f"  prey_r_r      : {prey_r_r:.3f} m")
-    print(f"  Cohesion (avg): {metrics['cohesion']:.3f} m")
-    print(f"  Swarm area    : {metrics['swarm_area']:.3f} m²")
+    print(f"  cohesion_mean                : {metrics['cohesion_mean']:.3f} m")
+    print(f"  swarm_area_mean              : {metrics['swarm_area_mean']:.3f} m²")
+    print(f"  mean_speed                   : {metrics['mean_speed']:.3f} m/s")
+    print(f"  capture_time_std             : {metrics['capture_time_std']:.1f} iter")
+    print(f"  predator_engagement_fraction : {metrics['predator_engagement_fraction']:.3f}")
+    print(f"  dispersion                   : {metrics['dispersion']:.3f} m")
     print(f"  Elapsed       : {elapsed:.2f} s")
     print("═" * 56 + "\n")
 
@@ -961,8 +966,8 @@ def statistical_run(
         iter_bar.close()
 
         metrics_report[r] = [
-            metrics["capture_time"], metrics["cohesion"],
-            metrics["swarm_area"],   metrics["n_captured"],
+            metrics["completion_time"], metrics["success_fraction"],
+            metrics["cohesion_mean"],   metrics["n_captured"],
         ]
         rep_bar.set_postfix(captured=f"{metrics['n_captured']}/{n_preys}")
         rep_bar.update(1)
