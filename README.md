@@ -474,4 +474,4 @@ Universidad Autónoma de Nuevo León (UANL)
 ## Licencia
 
 Este proyecto es parte de una investigación académica activa en FIME-UANL.
-Contactar al autor para uso externo.
+Se distribuye bajo la licencia GNU GPL v3.0 (ver el archivo LICENSE).
